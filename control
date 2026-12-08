@@ -1,0 +1,10 @@
+Package: com.huynhluan.vsmovlite
+Name: VSMOV Lite
+Depends: firmware (>= 10.0)
+Version: 1.0.0
+Architecture: iphoneos-arm
+Description: App xem phim VSMOV Lite cho iOS 10
+Maintainer: Huynh Luan
+Author: Huynh Luan
+Section: Multimedia
+
