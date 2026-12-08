@@ -1,0 +1,36 @@
+name: Build VSMOV iOS 10 32-bit DEB
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Cài đặt Theos và SDK iOS 10.3 (hỗ trợ 32-bit)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fakeroot git perl clang lld zip unzip curl
+          git clone --recursive https://github.com $HOME/theos
+          mkdir -p $HOME/theos/sdks
+          curl -L https://github.com -o /tmp/sdks.zip
+          unzip -q /tmp/sdks.zip -d /tmp/
+          cp -r /tmp/sdks-master/iPhoneOS10.3.sdk $HOME/theos/sdks/
+
+      - name: Biên dịch và đóng gói file .deb 32-bit
+        env:
+          THEOS: /home/runner/theos
+        run: |
+          make package FINALPACKAGE=1 _THEOS_PLATFORM_DPKG_DEB_COMPRESSION=gzip
+
+      - name: Xuất file .deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: VSMOVLite-iOS10-32bit-DEB
+          path: packages/*.deb
