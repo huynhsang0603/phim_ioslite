@@ -7,32 +7,22 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: macos-13
     env:
-      THEOS: /home/runner/theos
+      THEOS: /Users/runner/theos
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Cài đặt gói phụ thuộc và Theos
+      - name: Cài đặt Theos, dpkg và SDK iOS 10.3 (32-bit)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y fakeroot git perl clang lld zip unzip curl
+          brew install dpkg ldid-procursus
           gh repo clone theos/theos $THEOS -- --recursive
           mkdir -p $THEOS/sdks
           gh repo clone theos/sdks /tmp/sdks -- --depth 1
           cp -r /tmp/sdks/iPhoneOS10.3.sdk $THEOS/sdks/
-
-      - name: Cài đặt Linux Toolchain và ldid cho Theos
-        run: |
-          mkdir -p $THEOS/toolchain/linux/iphone
-          gh release download --repo Siguza/ldid --pattern "*linux_x86_64*" -D /tmp/
-          mv /tmp/ldid* $THEOS/bin/ldid
-          chmod +x $THEOS/bin/ldid
-          gh release download --repo theos/theos --pattern "*cctools*linux*" -D /tmp/ || true
-          if ls /tmp/*cctools* 1> /dev/null 2>&1; then tar -xf /tmp/*cctools* -C $THEOS/toolchain/linux/iphone/; fi
 
       - name: Biên dịch và đóng gói file .deb 32-bit
         run: |
