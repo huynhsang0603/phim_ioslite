@@ -1,5 +1,5 @@
 Package: com.huynhluan.vsmovlite
-Name: VSMOV Lite
+Name: KKPHIM Lite
 Depends: firmware (>= 10.0)
 Version: 1.0.0
 Architecture: iphoneos-arm
