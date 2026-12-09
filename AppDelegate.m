@@ -12,7 +12,7 @@
     };
     [[NSUserDefaults standardUserDefaults] registerDefaults:userAgentDict];
 
-    // Khởi tạo Window không tham số để iOS tự cấp đúng 100% kích thước màn hình thật (tránh gọi bounds qua objc_msgSend_stret)
+    // Khởi tạo Window không tham số để iOS tự cấp đúng 100% kích thước màn hình thật
     self.window = [[UIWindow alloc] init];
     self.window.backgroundColor = [UIColor blackColor];
 
@@ -21,19 +21,25 @@
     self.window.rootViewController = vc;
     [self.window makeKeyAndVisible];
 
-    // Lấy chiều rộng và cao thông qua layer.bounds.size (an toàn trên armv7) hoặc đặt chiều cao thanh trạng thái chuẩn 20pt
-    CGFloat statusBarHeight = 20.0;
-    CGSize viewSize = vc.view.layer.bounds.size;
-    CGRect webFrame = CGRectMake(0, statusBarHeight, viewSize.width, viewSize.height - statusBarHeight);
-
-    self.webView = [[UIWebView alloc] initWithFrame:webFrame];
+    // Khởi tạo WebView với CGRectZero và dùng Auto Layout để tránh hoàn toàn _objc_msgSend_stret
+    self.webView = [[UIWebView alloc] initWithFrame:CGRectZero];
+    self.webView.translatesAutoresizingMaskIntoConstraints = NO;
     self.webView.delegate = self;
-    self.webView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.webView.scalesPageToFit = NO;
     self.webView.allowsInlineMediaPlayback = YES;
     self.webView.mediaPlaybackRequiresUserAction = NO;
     self.webView.backgroundColor = [UIColor blackColor];
     self.webView.opaque = NO;
+
+    [vc.view addSubview:self.webView];
+
+    // Neo 4 cạnh của WebView khít màn hình (cách đỉnh 20pt để tránh đè lên thanh pin/sóng)
+    [NSLayoutConstraint activateConstraints:@[
+        [self.webView.topAnchor constraintEqualToAnchor:vc.view.topAnchor constant:20.0],
+        [self.webView.bottomAnchor constraintEqualToAnchor:vc.view.bottomAnchor],
+        [self.webView.leadingAnchor constraintEqualToAnchor:vc.view.leadingAnchor],
+        [self.webView.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor]
+    ]];
 
     UISwipeGestureRecognizer *swipeRight = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(handleSwipeRight:)];
     swipeRight.direction = UISwipeGestureRecognizerDirectionRight;
@@ -47,8 +53,6 @@
     NSURL *url = [NSURL URLWithString:fullURL];
     NSURLRequest *request = [NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20.0];
     [self.webView loadRequest:request];
-
-    [vc.view addSubview:self.webView];
 
     return YES;
 }
