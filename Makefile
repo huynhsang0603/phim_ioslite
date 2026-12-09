@@ -1,5 +1,5 @@
-ARCHS = armv7 armv7s arm64
-TARGET = iphone:clang:10.3:10.0
+ARCHS = armv7 arm64
+TARGET := iphone:clang:10.3:10.0
 
 include $(THEOS)/makefiles/common.mk
 
@@ -7,6 +7,7 @@ APPLICATION_NAME = KKPHIMLite
 KKPHIMLite_FILES = main.m AppDelegate.m
 KKPHIMLite_FRAMEWORKS = UIKit Foundation CoreGraphics
 KKPHIMLite_LIBRARIES = objc
-KKKPHIMLite_LDFLAGS = -Wl,-ld_classicKPHIMLite_CFLAGS = -fobjc-arc -Wno-deprecated-module-dot-map -Wno-error
+KKPHIMLite_CFLAGS = -fobjc-arc -fno-modules -Wno-deprecated-module-dot-map -Wno-error
+KKPHIMLite_LDFLAGS = -Wl,-ld_classic
 
 include $(THEOS_MAKE_PATH)/application.mk
