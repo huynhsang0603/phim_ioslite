@@ -13,13 +13,13 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Cài đặt Theos và SDK iOS 10.3 (32-bit)
+      - name: Cài đặt Theos và SDK iOS 10.3
         run: |
           sudo apt-get update
-          sudo apt-get install -y fakeroot git perl clang lld zip unzip curl ldid
-          git clone --recursive https://github.com $HOME/theos
+          sudo apt-get install -y fakeroot git perl clang lld zip unzip curl
+          bash -c "$(curl -fsSL https://githubusercontent.com)"
           mkdir -p $HOME/theos/sdks
-          curl -L https://github.com -o /tmp/sdks.zip
+          curl -L "https://github.com" -o /tmp/sdks.zip
           unzip -q /tmp/sdks.zip -d /tmp/
           cp -r /tmp/sdks-master/iPhoneOS10.3.sdk $HOME/theos/sdks/
 
