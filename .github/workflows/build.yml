@@ -31,5 +31,5 @@ jobs:
       - name: Xuất file .deb
         uses: actions/upload-artifact@v4
         with:
-          name: VSMOVLite-iOS10-32bit-DEB
+          name: KKPHIMLite-iOS10-32bit-DEB
           path: packages/*.deb
