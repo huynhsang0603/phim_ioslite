@@ -12,24 +12,26 @@
     };
     [[NSUserDefaults standardUserDefaults] registerDefaults:userAgentDict];
 
-    CGRect initialBounds = CGRectMake(0, 0, 768, 1024);
-    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPhone) {
-        initialBounds = CGRectMake(0, 0, 320, 568);
-    }
+    // Lấy kích thước thật 100% của màn hình thiết bị hiện tại
+    CGRect screenBounds = [[UIScreen mainScreen] bounds];
 
-    self.window = [[UIWindow alloc] initWithFrame:initialBounds];
+    self.window = [[UIWindow alloc] initWithFrame:screenBounds];
     self.window.backgroundColor = [UIColor blackColor];
     self.window.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 
     UIViewController *vc = [[UIViewController alloc] init];
     vc.view.backgroundColor = [UIColor blackColor];
-    vc.view.frame = initialBounds;
+    vc.view.frame = screenBounds;
     vc.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 
-    self.webView = [[UIWebView alloc] initWithFrame:initialBounds];
+    // Trừ chiều cao thanh trạng thái (pin/sóng) để không bị che thanh tìm kiếm trên cùng
+    CGFloat statusBarHeight = [UIApplication sharedApplication].statusBarFrame.size.height;
+    CGRect webFrame = CGRectMake(0, statusBarHeight, screenBounds.size.width, screenBounds.size.height - statusBarHeight);
+
+    self.webView = [[UIWebView alloc] initWithFrame:webFrame];
     self.webView.delegate = self;
     self.webView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    self.webView.scalesPageToFit = YES;
+    self.webView.scalesPageToFit = NO;
     self.webView.allowsInlineMediaPlayback = YES;
     self.webView.mediaPlaybackRequiresUserAction = NO;
     self.webView.backgroundColor = [UIColor blackColor];
