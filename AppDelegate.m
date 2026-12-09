@@ -12,21 +12,19 @@
     };
     [[NSUserDefaults standardUserDefaults] registerDefaults:userAgentDict];
 
-    // Lấy kích thước thật 100% của màn hình thiết bị hiện tại
-    CGRect screenBounds = [[UIScreen mainScreen] bounds];
-
-    self.window = [[UIWindow alloc] initWithFrame:screenBounds];
+    // Khởi tạo Window không tham số để iOS tự cấp đúng 100% kích thước màn hình thật (tránh gọi bounds qua objc_msgSend_stret)
+    self.window = [[UIWindow alloc] init];
     self.window.backgroundColor = [UIColor blackColor];
-    self.window.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 
     UIViewController *vc = [[UIViewController alloc] init];
     vc.view.backgroundColor = [UIColor blackColor];
-    vc.view.frame = screenBounds;
-    vc.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.window.rootViewController = vc;
+    [self.window makeKeyAndVisible];
 
-    // Trừ chiều cao thanh trạng thái (pin/sóng) để không bị che thanh tìm kiếm trên cùng
-    CGFloat statusBarHeight = [UIApplication sharedApplication].statusBarFrame.size.height;
-    CGRect webFrame = CGRectMake(0, statusBarHeight, screenBounds.size.width, screenBounds.size.height - statusBarHeight);
+    // Lấy chiều rộng và cao thông qua layer.bounds.size (an toàn trên armv7) hoặc đặt chiều cao thanh trạng thái chuẩn 20pt
+    CGFloat statusBarHeight = 20.0;
+    CGSize viewSize = vc.view.layer.bounds.size;
+    CGRect webFrame = CGRectMake(0, statusBarHeight, viewSize.width, viewSize.height - statusBarHeight);
 
     self.webView = [[UIWebView alloc] initWithFrame:webFrame];
     self.webView.delegate = self;
@@ -51,8 +49,6 @@
     [self.webView loadRequest:request];
 
     [vc.view addSubview:self.webView];
-    self.window.rootViewController = vc;
-    [self.window makeKeyAndVisible];
 
     return YES;
 }
