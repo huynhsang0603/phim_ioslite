@@ -5,15 +5,15 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>vi</string>
     <key>CFBundleDisplayName</key>
-    <string>VSMOV Lite</string>
+    <string> Lite</string>
     <key>CFBundleExecutable</key>
     <string>VSMOVLite</string>
     <key>CFBundleIdentifier</key>
-    <string>com.huynhluan.vsmovlite</string>
+    <string>com.huynhluan.kkphimlite</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>VSMOVLite</string>
+    <string>Lite</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
