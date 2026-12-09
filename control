@@ -1,4 +1,4 @@
-Package: com.huynhluan.vsmovlite
+Package: com.huynhluan.kkphimlite
 Name: KKPHIM Lite
 Depends: firmware (>= 10.0)
 Version: 1.0.0
