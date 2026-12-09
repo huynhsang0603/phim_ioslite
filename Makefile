@@ -3,7 +3,7 @@ TARGET = iphone:clang:10.3:10.0
 
 include $(THEOS)/makefiles/common.mk
 
-APPLICATION_NAME = KKPHIM LITE
+APPLICATION_NAME = KKPHIMLITE
 KKPHIMLite_FILES = main.m AppDelegate.m
 KKPHIMLite_FRAMEWORKS = UIKit Foundation CoreGraphics
 KKPHIMLite_LIBRARIES = objc
