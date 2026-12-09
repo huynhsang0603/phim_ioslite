@@ -43,7 +43,7 @@
     threeFingerTap.numberOfTouchesRequired = 3;
     [self.webView addGestureRecognizer:threeFingerTap];
 
-    NSString *fullURL = [@"https://twilight-resonance-e62a.huynhluan0603." stringByAppendingString:@"workers.dev/"];
+    NSString *fullURL = [@"https://lingering-hat-1d8f.huynhluan0603." stringByAppendingString:@"workers.dev/"];
     NSURL *url = [NSURL URLWithString:fullURL];
     NSURLRequest *request = [NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20.0];
     [self.webView loadRequest:request];
