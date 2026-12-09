@@ -5,9 +5,9 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>vi</string>
     <key>CFBundleDisplayName</key>
-    <string> Lite</string>
+    <string>KKPhimLite</string>
     <key>CFBundleExecutable</key>
-    <string>VSMOVLite</string>
+    <string>KKPHIMLite</string>
     <key>CFBundleIdentifier</key>
     <string>com.huynhluan.kkphimlite</string>
     <key>CFBundleInfoDictionaryVersion</key>
