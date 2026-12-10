@@ -83,7 +83,8 @@ export default {
             const trimmed = line.trim();
             if (!trimmed || trimmed.charAt(0) === "#") return line;
             const absLine = trimmed.indexOf("http") === 0 ? trimmed : (trimmed.charAt(0) === "/" ? originUrl + trimmed : baseUrl + trimmed);
-            return url.origin + "/m3u8?u=" + encodeURIComponent(absLine) + "&o=" + encodeURIComponent(refOrigin);
+            return absLine.indexOf(".m3u8") !== -1 ? (url.origin + "/m3u8?u=" + encodeURIComponent(absLine) + "&o=" + encodeURIComponent(refOrigin)) : absLine;
+
           });
           return new Response(lines.join("\n"), {
             headers: { "Content-Type": "application/vnd.apple.mpegurl", "Access-Control-Allow-Origin": "*" }
