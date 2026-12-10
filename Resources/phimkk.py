@@ -143,14 +143,16 @@ export default {
 
   <div id="browse-view">
     <div class="tabs">
-      <div class="tab active" onclick="loadCategory('/v1/api/home?page=1&limit=20', this)">Mới Cập Nhật</div>
-      <div class="tab" onclick="loadCategory('/v1/api/danh-sach/phim-bo?sort_lang=thuyet-minh&country=trung-quoc&year=2026&page=1&limit=30', this)">Bộ Thuyết Minh</div>
-      <div class="tab" onclick="loadCategory('/v1/api/danh-sach/phim-bo?sort_lang=long-tieng&year=2026&page=1&limit=30', this)">Bộ Lồng Tiếng</div>
-      <div class="tab" onclick="loadCategory('/v1/api/danh-sach/phim-le?sort_lang=thuyet-minh&year=2026&page=1&limit=30', this)">Lẻ Thuyết Minh</div>
-      <div class="tab" onclick="loadCategory('/v1/api/danh-sach/phim-le?sort_lang=long-tieng&country=trung-quoc&year=2026&page=1&limit=30', this)">Lẻ Lồng Tiếng</div>
-      <div class="tab" onclick="loadCategory('/v1/api/the-loai/co-trang?country=trung-quoc&year=2026&page=1&limit=30', this)">Cổ Trang TQ</div>
-      <div class="tab" onclick="loadCategory('/v1/api/the-loai/hoat-hinh?limit=15&page=1&limit=30', this)">Hoạt Hình</div>
-      <div class="tab" onclick="loadCategory('/v1/api/quoc-gia/hong-kong?limit=15&year=2026&limit=30', this)">Hồng Kông</div>
+      
+      <div class="tab active" onclick="loadCategory('/v1/api/home?page=', this)">Mới Cập Nhật</div>
+      <div class="tab" onclick="loadCategory('/v1/api/the-loai/co-trang?country=trung-quoc&page=', this)">Cổ Trang TQ</div>
+      <div class="tab" onclick="loadCategory('/v1/api/danh-sach/phim-bo?sort_lang=thuyet-minh&country=trung-quoc&page=', this)">Bộ Thuyết Minh</div>
+      <div class="tab" onclick="loadCategory('/v1/api/danh-sach/phim-bo?sort_lang=long-tieng&page=', this)">Bộ Lồng Tiếng</div>
+      <div class="tab" onclick="loadCategory('/v1/api/danh-sach/phim-le?sort_lang=thuyet-minh&year=2026&page=', this)">Lẻ Thuyết Minh</div>
+      <div class="tab" onclick="loadCategory('/v1/api/danh-sach/phim-le?sort_lang=long-tieng&country=trung-quoc&year=2026&page=', this)">Lẻ Lồng Tiếng</div>
+     
+      <div class="tab" onclick="loadCategory('/v1/api/the-loai/hoat-hinh?limit=15&page=', this)">Hoạt Hình</div>
+      <div class="tab" onclick="loadCategory('/v1/api/quoc-gia/hong-kong?limit=15&year=2026&page=', this)">Hồng Kông</div>
     </div>
 
     <div id="movie-grid" class="list"></div>
@@ -183,8 +185,9 @@ export default {
   </div>
 
   <script>
-    var curPath = "/danh-sach/phim-moi-cap-nhat?page=";
+    var curPath = "/v1/api/home?limit=15&page=";
     var curPage = 1;
+    var totalPages = 1;
     var curItems = new Array();
     var audioList = new Array();
     var curGroupIdx = 0;
@@ -235,12 +238,13 @@ export default {
       if (el) el.className = "tab active";
       curPath = p;
       curPage = 1;
+      totalPages = 1;
       fetchMovies();
     }
-
     function changePage(d) {
-      if (curPage + d < 1) return;
-      curPage += d;
+      var next = curPage + d;
+      if (next < 1 || next > totalPages) return;
+      curPage = next;
       fetchMovies();
       window.scrollTo(0, 0);
     }
@@ -249,19 +253,29 @@ export default {
       var k = document.getElementById("search-input").value.replace(/^\s+|\s+$/g, "");
       if (!k) return;
       closePlayer();
-      msg("Đang tìm kiếm...");
-      api("/v1/api/tim-kiem?keyword=" + encodeURIComponent(k) + "&limit=15", renderGrid);
+      curPath = "/v1/api/tim-kiem?keyword=" + encodeURIComponent(k) + "&limit=15&page=";
+      curPage = 1;
+      totalPages = 1;
+      fetchMovies();
     }
 
     function fetchMovies() {
-      document.getElementById("page-num").innerText = "Trang " + curPage;
+      document.getElementById("page-num").innerText = "Trang " + curPage + " / " + totalPages;
       msg("Đang tải danh sách...");
       api(curPath + curPage, renderGrid);
     }
 
     function renderGrid(r) {
       var all = r.items || (r.data && r.data.items) || new Array();
-      curItems = all.slice(0, 18);
+      var pag = (r.data && r.data.params && r.data.params.pagination) || r.pagination || null;
+      if (pag && pag.totalPages) {
+        totalPages = parseInt(pag.totalPages, 10) || 1;
+      } else {
+        totalPages = (all.length >= 15) ? (curPage + 1) : curPage;
+      }
+      document.getElementById("page-num").innerText = "Trang " + curPage + " / " + totalPages;
+
+      curItems = all.slice(0, 15);
       var cdn = r.pathImage || (r.data && r.data.APP_DOMAIN_CDN_IMAGE) || "https://phimimg.com";
       if (cdn.charAt(cdn.length - 1) !== "/") cdn += "/";
       var h = "";
@@ -269,11 +283,12 @@ export default {
         var m = curItems[i];
         var rawImg = m.poster_url || m.thumb_url || "";
         var tagHtml = m.lang ? '<span class="card-tag">' + m.lang + '</span>' : '';
-        var epInfo = m.episode_current ? m.episode_current : (m.year ? String(m.year) : "");
-        var epHtml = epInfo ? '<span class="card-ep">' + epInfo + '</span>' : '';
+        var epInfo = m.episode_current ? '<span class="card-ep">' + m.episode_current + '</span>' : '';
         h += '<div class="card" onclick="openIdx(' + i + ')">'
-           + '<div class="card-img"><img src="' + fixImg(rawImg, cdn) + '">' + tagHtml + epHtml + '</div>'
-           + '<div class="card-title">' + m.name + '</div></div>';
+           + '<div class="card-box">'
+           + '<div class="card-img"><img src="' + fixImg(rawImg, cdn) + '">' + tagHtml + epInfo + '</div>'
+           + '<div class="card-title">' + m.name + '</div>'
+           + '</div></div>';
       }
       if (!h) msg("Không có phim ở mục này.");
       else document.getElementById("movie-grid").innerHTML = h;
@@ -480,14 +495,19 @@ export default {
     function closePlayer() {
       var v = document.getElementById("video-player");
       var f = document.getElementById("embed-player");
-      v.pause();
-      v.removeAttribute("src");
-      v.load();
+      try {
+        v.pause();
+        v.removeAttribute("src");
+        v.load();
+      } catch (e) {}
       f.src = "about:blank";
+      f.style.display = "none";
+      v.style.display = "block";
       document.getElementById("player-view").style.display = "none";
       document.getElementById("browse-view").style.display = "block";
       window.scrollTo(0, savedScrollY);
     }
+
 
     fetchMovies();
   </script>
