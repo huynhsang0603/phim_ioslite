@@ -413,6 +413,31 @@ export default {
       if (eps.length > 0) playEp(ep);
     }
 
+    function destroyVideoElement() {
+      var oldV = document.getElementById("video-player");
+      if (oldV) {
+        try {
+          oldV.onended = null;
+          oldV.pause();
+          oldV.removeAttribute("src");
+          oldV.load();
+        } catch (e) {}
+        if (oldV.parentNode) oldV.parentNode.removeChild(oldV);
+      }
+    }
+
+    function createFreshVideoElement() {
+      destroyVideoElement();
+      var v = document.createElement("video");
+      v.id = "video-player";
+      v.setAttribute("controls", "controls");
+      v.setAttribute("playsinline", "playsinline");
+      v.setAttribute("webkit-playsinline", "webkit-playsinline");
+      var f = document.getElementById("embed-player");
+      f.parentNode.insertBefore(v, f);
+      return v;
+    }
+
     function switchMode(mode) {
       playMode = mode;
       document.getElementById("btn-m3u8").className = (mode === 0) ? "mode-btn active" : "mode-btn";
@@ -420,14 +445,15 @@ export default {
       playEp(curEpIdx);
     }
 
-    function playStreamOnVideo(v, f, streamUrl, ep, eps) {
+    function playStreamOnVideo(f, streamUrl, ep, eps) {
       f.src = "about:blank";
       f.style.display = "none";
-      v.style.display = "block";
-      v.src = streamUrl;
-      v.load();
-      v.play();
-      v.onended = function() {
+      var freshV = createFreshVideoElement();
+      freshV.style.display = "block";
+      freshV.src = streamUrl;
+      freshV.load();
+      freshV.play();
+      freshV.onended = function() {
         if (ep + 1 < eps.length) playEp(ep + 1);
       };
     }
@@ -444,23 +470,19 @@ export default {
       var ab = document.getElementById("ep-" + ep);
       if (ab) ab.className = "ep-btn active";
 
-      var v = document.getElementById("video-player");
       var f = document.getElementById("embed-player");
       var m3u8Url = eps[ep].link_m3u8 || "";
       var embedUrl = eps[ep].link_embed || "";
 
       if (playMode === 1 && embedUrl) {
-        v.pause();
-        v.removeAttribute("src");
-        v.load();
-        v.style.display = "none";
+        destroyVideoElement();
         f.style.display = "block";
         f.src = embedUrl;
         return;
       }
 
       if (m3u8Url) {
-        playStreamOnVideo(v, f, m3u8Url, ep, eps);
+        playStreamOnVideo(f, m3u8Url, ep, eps);
       } else if (embedUrl) {
         var titleEl = document.getElementById("modal-title");
         var oldTitle = titleEl.innerText;
@@ -479,12 +501,11 @@ export default {
                     ? ("/m3u8?u=" + encodeURIComponent(data.m3u8) + "&ref=" + encodeURIComponent(embedUrl))
                     : data.m3u8;
                   eps[ep].link_m3u8 = proxyStream;
-                  playStreamOnVideo(v, f, proxyStream, ep, eps);
+                  playStreamOnVideo(f, proxyStream, ep, eps);
                   return;
                 }
               } catch (e) {}
             }
-            // Nếu không tách được luồng M3U8 thì tự chuyển sang nút Embed
             switchMode(1);
           }
         };
@@ -493,16 +514,12 @@ export default {
     }
 
     function closePlayer() {
-      var v = document.getElementById("video-player");
+      destroyVideoElement();
       var f = document.getElementById("embed-player");
-      try {
-        v.pause();
-        v.removeAttribute("src");
-        v.load();
-      } catch (e) {}
-      f.src = "about:blank";
-      f.style.display = "none";
-      v.style.display = "block";
+      if (f) {
+        f.src = "about:blank";
+        f.style.display = "none";
+      }
       document.getElementById("player-view").style.display = "none";
       document.getElementById("browse-view").style.display = "block";
       window.scrollTo(0, savedScrollY);
