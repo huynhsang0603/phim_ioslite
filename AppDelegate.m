@@ -26,7 +26,7 @@
     self.webView.translatesAutoresizingMaskIntoConstraints = NO;
     self.webView.delegate = self;
     self.webView.scalesPageToFit = NO;
-    self.webView.allowsInlineMediaPlayback = YES;
+    self.webView.allowsInlineMediaPlayback = No;
     self.webView.mediaPlaybackRequiresUserAction = NO;
     self.webView.backgroundColor = [UIColor blackColor];
     self.webView.opaque = NO;
