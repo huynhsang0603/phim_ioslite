@@ -188,6 +188,7 @@ export default {
     .mode-bar { margin-top: 8px; }
     .mode-btn { font-size: 12px; padding: 6px 10px; margin-right: 6px; background: #262626; border: 1px solid #444; color: #ccc; }
     .mode-btn.active { background: #2b5876; border-color: #4e89ae; color: #fff; font-weight: bold; }
+    
     .section-title { margin: 10px 0 5px; font-size: 12px; color: #aaa; font-weight: bold; }
     .audio-btn { display: inline-block; background: #262626; border: 1px solid #444; padding: 7px 11px; border-radius: 4px; font-size: 12px; margin-right: 6px; margin-bottom: 5px; font-weight: bold; }
     .audio-btn.active { background: #e50914; border-color: #e50914; color: #fff; }
@@ -220,9 +221,9 @@ export default {
 
   <div class="tab" onclick="loadCategory('/api/danh-sach/phim-bo?sort_lang=thuyet-minh&year=2026&page=', this)">Lẻ Thuyết Minh</div>
 
-  <div class="tab" onclick="loadCategory('/api/the-loai/co-trang?country=trung-quoc&year=2026&page=', this)">Cổ Trang TQ</div>
+  <div class="tab" onclick="loadCategory('/api/the-loai/co-trang?country=trung-quoc&type=series&page=', this)">Cổ Trang TQ</div>
   <div class="tab" onclick="loadCategory('/api/the-loai/hoat-hinh?page=', this)">Hoạt Hình</div>
-  <div class="tab" onclick="loadCategory('/api/quoc-gia/hong-kong?year=2026&page=', this)">Hồng Kông</div>
+  <div class="tab" onclick="loadCategory('/api/quoc-gia/hong-kong?type=series&page=', this)">Hồng Kông</div>
 </div>
 
     <div id="movie-grid" class="list"></div>
@@ -240,10 +241,12 @@ export default {
     </div>
     <video id="video-player" controls playsinline webkit-playsinline></video>
     <iframe id="embed-player" style="display:none;" allowfullscreen></iframe>
-    <div class="mode-bar">
-      <button id="btn-m3u8" class="mode-btn active" onclick="switchMode(0)">Luồng Chính (M3U8)</button>
-      <button id="btn-embed" class="mode-btn" onclick="switchMode(1)">Link Dự Phòng (Embed)</button>
-    </div>
+    <div class="mode-bar" style="overflow: hidden;">
+     <button id="btn-m3u8" class="mode-btn active" onclick="switchMode(0)">Luồng Chính (M3U8)</button>
+     <button id="btn-embed" class="mode-btn" onclick="switchMode(1)">Link Dự Phòng (Embed)</button>
+    
+  </div>
+
     <div class="section-title">1. CHỌN LUỒNG ÂM THANH:</div>
     <div id="audio-group-list"></div>
     <div id="sub-server-list" style="margin-top:5px;"></div>
@@ -508,10 +511,14 @@ export default {
       v.setAttribute("controls", "controls");
       v.setAttribute("playsinline", "playsinline");
       v.setAttribute("webkit-playsinline", "webkit-playsinline");
+
       var f = document.getElementById("embed-player");
       f.parentNode.insertBefore(v, f);
       return v;
     }
+  
+
+
 
     function playEp(ep) {
       var list = (audioList[curGroupIdx] && audioList[curGroupIdx].items) || new Array();
