@@ -19,7 +19,7 @@ export default {
       if (!response) {
         try {
           // 1. Dùng wsrv.nl chuyển ảnh WebP sang JPG cho iOS 10 (có đủ dấu /?url=)
-          const proxyImg = "https://wsrv.nl" + "?url=" + encodeURIComponent(imgUrl) + "&w=200&h=280&fit=cover&output=jpg&q=70";
+          const proxyImg = "https://wsrv.nl" + "?url=" + encodeURIComponent(imgUrl) + "&w=200&h=280&fit=cover&output=jpg&q=55";
           let res = await fetch(proxyImg, { headers: { "User-Agent": "Mozilla/5.0" } });
           
           // 2. Nếu wsrv.nl bị chặn, tải trực tiếp ảnh gốc từ server phim
@@ -211,18 +211,18 @@ export default {
 
   <div id="browse-view">
 <div class="tabs">
-  <div class="tab active" onclick="loadCategory('/api/danh-sach/phim-moi-cap-nhat?limit=30&page=', this)">Mới Cập Nhật</div>
+  <div class="tab active" onclick="loadCategory('/api/danh-sach/phim-moi-cap-nhat?page=', this)">Mới Cập Nhật</div>
 
 
-  <div class="tab" onclick="loadCategory('/api/the-loai/chinh-kich?type=series&country=trung-quoc&year=2026&limit=30&page=', this)">Bộ Chính Kịch</div>
+  <div class="tab" onclick="loadCategory('/api/the-loai/chinh-kich?type=series&country=trung-quoc&year=2026&page=', this)">Bộ Chính Kịch</div>
 
 
 
-  <div class="tab" onclick="loadCategory('/api/danh-sach/phim-bo?sort_lang=thuyet-minh&year=2026&limit=30&page=', this)">Lẻ Thuyết Minh</div>
+  <div class="tab" onclick="loadCategory('/api/danh-sach/phim-bo?sort_lang=thuyet-minh&year=2026&page=', this)">Lẻ Thuyết Minh</div>
 
-  <div class="tab" onclick="loadCategory('/api/the-loai/co-trang?country=trung-quoc&year=2026&limit=30&page=', this)">Cổ Trang TQ</div>
-  <div class="tab" onclick="loadCategory('/api/the-loai/hoat-hinh?limit=30&page=', this)">Hoạt Hình</div>
-  <div class="tab" onclick="loadCategory('/api/quoc-gia/hong-kong?year=2026&limit=30&page=', this)">Hồng Kông</div>
+  <div class="tab" onclick="loadCategory('/api/the-loai/co-trang?country=trung-quoc&year=2026&page=', this)">Cổ Trang TQ</div>
+  <div class="tab" onclick="loadCategory('/api/the-loai/hoat-hinh?page=', this)">Hoạt Hình</div>
+  <div class="tab" onclick="loadCategory('/api/quoc-gia/hong-kong?year=2026&page=', this)">Hồng Kông</div>
 </div>
 
     <div id="movie-grid" class="list"></div>
@@ -374,7 +374,7 @@ export default {
 
 
 
-        function openIdx(idx) {
+    function openIdx(idx) {
       var m = curItems[idx];
       if (!m) return;
       savedScrollY = window.pageYOffset || 0;
@@ -488,6 +488,31 @@ export default {
       playEp(curEpIdx);
     }
 
+    function destroyVideoElement() {
+      var oldV = document.getElementById("video-player");
+      if (oldV) {
+        try {
+          oldV.onended = null;
+          oldV.pause();
+          oldV.removeAttribute("src");
+          oldV.load();
+        } catch (e) {}
+        if (oldV.parentNode) oldV.parentNode.removeChild(oldV);
+      }
+    }
+
+    function createFreshVideoElement() {
+      destroyVideoElement();
+      var v = document.createElement("video");
+      v.id = "video-player";
+      v.setAttribute("controls", "controls");
+      v.setAttribute("playsinline", "playsinline");
+      v.setAttribute("webkit-playsinline", "webkit-playsinline");
+      var f = document.getElementById("embed-player");
+      f.parentNode.insertBefore(v, f);
+      return v;
+    }
+
     function playEp(ep) {
       var list = (audioList[curGroupIdx] && audioList[curGroupIdx].items) || new Array();
       var srv = list[curSubIdx];
@@ -500,16 +525,12 @@ export default {
       var ab = document.getElementById("ep-" + ep);
       if (ab) ab.className = "ep-btn active";
 
-      var v = document.getElementById("video-player");
       var f = document.getElementById("embed-player");
       var m3u8Url = eps[ep].link_m3u8 || "";
       var embedUrl = eps[ep].link_embed || "";
 
       if (playMode === 1 && embedUrl) {
-        v.pause();
-        v.removeAttribute("src");
-        v.load();
-        v.style.display = "none";
+        destroyVideoElement();
         f.style.display = "block";
         f.src = embedUrl;
         return;
@@ -524,26 +545,28 @@ export default {
 
       f.src = "about:blank";
       f.style.display = "none";
-      v.style.display = "block";
-      v.src = streamUrl;
-      v.load();
-      v.play();
-      v.onended = function() {
+      var freshV = createFreshVideoElement();
+      freshV.style.display = "block";
+      freshV.src = streamUrl;
+      freshV.load();
+      freshV.play();
+      freshV.onended = function() {
         if (ep + 1 < eps.length) playEp(ep + 1);
       };
     }
 
     function closePlayer() {
-      var v = document.getElementById("video-player");
+      destroyVideoElement();
       var f = document.getElementById("embed-player");
-      v.pause();
-      v.removeAttribute("src");
-      v.load();
-      f.src = "about:blank";
+      if (f) {
+        f.src = "about:blank";
+        f.style.display = "none";
+      }
       document.getElementById("player-view").style.display = "none";
       document.getElementById("browse-view").style.display = "block";
       window.scrollTo(0, savedScrollY);
     }
+
 
     fetchMovies();
   </script>
