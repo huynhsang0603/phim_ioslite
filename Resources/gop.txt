@@ -1,0 +1,1032 @@
+export default {
+  async fetch(request) {
+    const url = new URL(request.url);
+
+    // 1. Icon App chuẩn W3C SVG
+    if (url.pathname === "/icon.svg" || url.pathname === "/icon.png") {
+      const svg = '<svg xmlns="http://w3.org" width="180" height="180" viewBox="0 0 180 180"><rect width="180" height="180" rx="40" fill="#e50914"/><polygon points="65,45 135,90 65,135" fill="#ffffff"/></svg>';
+      return new Response(svg, {
+        headers: {
+          "Content-Type": "image/svg+xml;charset=UTF-8",
+          "Cache-Control": "public, max-age=86400"
+        }
+      });
+    }
+
+    // 2. Proxy chuyển ảnh WebP -> JPEG nhẹ cho iOS 10
+    if (url.pathname === "/img") {
+      const imgUrl = url.searchParams.get("u") || "";
+      const src = url.searchParams.get("s") || "kk";
+      if (!imgUrl) return new Response("", { status: 400 });
+
+      const cache = caches.default;
+      const cacheKey = new Request(url.toString(), request);
+      let response = await cache.match(cacheKey);
+
+      if (!response) {
+        const ref = (src === "vs") ? "https://vsmov.com" : "https://phimapi.com";
+        try {
+        const proxyImg = "https://wsrv.nl" + "?url=" + encodeURIComponent(imgUrl) + "&w=200&h=280&fit=cover&output=jpg&q=60";
+
+
+          let res = await fetch(proxyImg, { headers: { "User-Agent": "Mozilla/5.0" } });
+
+          if (!res.ok) {
+            res = await fetch(imgUrl, {
+              headers: {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "Referer": ref,
+                "Accept": "image/webp,image/*,*/*;q=0.8"
+              },
+              cf: { image: { width: 200, height: 280, fit: "cover", format: "jpeg", quality: 65 } }
+            });
+          }
+
+          if (res.ok) {
+            response = new Response(res.body, {
+              headers: {
+                "Content-Type": "image/jpeg",
+                "Cache-Control": "public, max-age=604800"
+              }
+            });
+            await cache.put(cacheKey, response.clone());
+          } else {
+            return new Response("", { status: 404 });
+          }
+        } catch (e) {
+          return new Response("", { status: 502 });
+        }
+      }
+      return response;
+    }
+
+    // 3. Proxy API đa nguồn (KKPhim & VSMOV)
+    if (url.pathname === "/api") {
+      const path = url.searchParams.get("path") || "";
+      const src = url.searchParams.get("s") || "kk";
+      const baseDomain = (src === "vs") ? "https://vsmov.com" : "https://phimapi.com";
+
+      try {
+        const res = await fetch(baseDomain + path, {
+          headers: { "User-Agent": "Mozilla/5.0", "Accept": "application/json" }
+        });
+        const text = await res.text();
+        if (!text || text.trim().charAt(0) === "<") {
+          return new Response(JSON.stringify({ status: false, items: [] }), {
+            headers: { "Content-Type": "application/json;charset=UTF-8" }
+          });
+        }
+        return new Response(text, {
+          headers: {
+            "Content-Type": "application/json;charset=UTF-8",
+            "Access-Control-Allow-Origin": "*"
+          }
+        });
+      } catch (e) {
+        return new Response(JSON.stringify({ status: false, items: [] }), {
+          headers: { "Content-Type": "application/json;charset=UTF-8" }
+        });
+      }
+    }
+
+    // 4. Proxy M3U8 cho luồng phim VSMOV
+    if (url.pathname === "/m3u8") {
+      const targetUrl = url.searchParams.get("u") || "";
+      if (!targetUrl) return new Response("", { status: 400 });
+      const refOrigin = url.searchParams.get("o") || new URL(targetUrl).origin;
+      try {
+        const res = await fetch(targetUrl, {
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            "Accept": "*/*",
+            "Origin": refOrigin,
+            "Referer": refOrigin + "/"
+          }
+        });
+        const contentType = res.headers.get("Content-Type") || "";
+        if (targetUrl.indexOf(".m3u8") !== -1 || contentType.indexOf("mpegurl") !== -1) {
+          let m3u8Text = await res.text();
+          const baseUrl = targetUrl.substring(0, targetUrl.lastIndexOf("/") + 1);
+          const originUrl = new URL(targetUrl).origin;
+          const lines = m3u8Text.split("\n").map(line => {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.charAt(0) === "#") return line;
+            const absLine = trimmed.indexOf("http") === 0 ? trimmed : (trimmed.charAt(0) === "/" ? originUrl + trimmed : baseUrl + trimmed);
+            return absLine.indexOf(".m3u8") !== -1
+              ? (url.origin + "/m3u8?u=" + encodeURIComponent(absLine) + "&o=" + encodeURIComponent(refOrigin))
+              : absLine;
+          });
+          return new Response(lines.join("\n"), {
+            headers: { "Content-Type": "application/vnd.apple.mpegurl", "Access-Control-Allow-Origin": "*" }
+          });
+        }
+        return new Response(res.body, {
+          headers: { "Content-Type": "video/mp2t", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=86400" }
+        });
+      } catch (e) {
+        return new Response("", { status: 502 });
+      }
+    }
+
+
+
+  const html = `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="PhimLite">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icon.svg">
+  <title>Phim Lite iOS 10</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body { background: #111; color: #eee; font-family: Helvetica, Arial, sans-serif; padding-bottom: 54px; }
+    header { background: #1a1a1a; padding: 8px 10px; border-bottom: 1px solid #333; position: relative; z-index: 100; }
+    .header-top { overflow: hidden; }
+    .brand { float: left; font-size: 15px; font-weight: bold; color: #e50914; line-height: 28px; }
+    .src-badge { background: #262626; color: #fff; border: 1px solid #444; font-size: 11px; padding: 2px 6px; border-radius: 4px; margin-left: 4px; vertical-align: middle; }
+    .search-box { float: right; }
+    input, button { background: #262626; color: #fff; border: 1px solid #444; padding: 5px 9px; border-radius: 4px; font-size: 13px; outline: none; -webkit-appearance: none; }
+    input { width: 135px; margin-right: 3px; }
+    button.primary { background: #e50914; border-color: #e50914; font-weight: bold; }
+    button.danger { background: #8b0000; border-color: #a50000; color: #fff; }
+
+    #search-suggest { display: none; position: absolute; top: 44px; left: 10px; right: 10px; background: #1f1f1f; border: 1px solid #444; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.85); z-index: 120; max-height: 310px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .sug-item { padding: 7px 8px; border-bottom: 1px solid #2c2c2c; overflow: hidden; }
+    .sug-item:last-child { border-bottom: none; }
+    .sug-img { float: left; width: 34px; height: 48px; background: #222; border-radius: 3px; overflow: hidden; margin-right: 8px; }
+    .sug-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .sug-info { overflow: hidden; }
+    .sug-title { font-size: 13px; font-weight: bold; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; }
+    .sug-sub { font-size: 11px; color: #aaa; }
+    .sug-close { text-align: center; padding: 6px; font-size: 12px; color: #ff6b6b; background: #161616; font-weight: bold; }
+
+    .tabs { padding: 6px 8px; overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch; background: #161616; border-bottom: 1px solid #222; }
+    .tab { display: inline-block; background: #262626; padding: 5px 11px; border-radius: 12px; font-size: 12px; margin-right: 5px; }
+    .tab.active { background: #e50914; font-weight: bold; }
+
+    .list { padding: 6px 4px; font-size: 0; }
+    .card { display: inline-block; width: 33.33%; padding: 4px; vertical-align: top; font-size: 13px; }
+    .card-inner { background: #1a1a1a; border-radius: 5px; border: 1px solid #262626; overflow: hidden; }
+    .card-img { position: relative; width: 100%; padding-top: 140%; background: #222; }
+    .card-img img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+    .tag { position: absolute; top: 4px; left: 4px; background: rgba(229, 9, 20, 0.9); color: #fff; font-size: 9px; font-weight: bold; padding: 2px 4px; border-radius: 3px; }
+    .ep-badge { position: absolute; bottom: 4px; right: 4px; background: rgba(0, 0, 0, 0.8); color: #eee; font-size: 9px; padding: 2px 4px; border-radius: 3px; }
+    .card-title { padding: 6px 5px; font-size: 12px; font-weight: bold; color: #fff; line-height: 1.25; height: 40px; overflow: hidden; }
+
+    .hist-item { background: #1a1a1a; border: 1px solid #2a2a2a; border-radius: 6px; padding: 8px; margin: 8px; overflow: hidden; position: relative; }
+    .hist-thumb { float: left; width: 54px; height: 76px; background: #222; border-radius: 4px; overflow: hidden; margin-right: 10px; }
+    .hist-thumb img { width: 100%; height: 100%; object-fit: cover; }
+    .hist-info { overflow: hidden; padding-right: 26px; }
+    .hist-title { font-size: 14px; font-weight: bold; color: #fff; margin-bottom: 4px; }
+    .hist-meta { font-size: 12px; color: #aaa; margin-bottom: 4px; }
+    .hist-src { display: inline-block; background: #e50914; color: #fff; font-size: 10px; padding: 1px 5px; border-radius: 3px; font-weight: bold; }
+    .hist-del { position: absolute; top: 8px; right: 8px; background: #333; color: #ccc; border: none; padding: 4px 8px; font-size: 12px; border-radius: 4px; }
+
+    .set-box { background: #1a1a1a; border: 1px solid #2a2a2a; border-radius: 6px; padding: 12px; margin: 10px; }
+    .set-title { font-size: 14px; font-weight: bold; color: #e50914; margin-bottom: 10px; border-bottom: 1px solid #2a2a2a; padding-bottom: 6px; }
+    .set-row { margin-bottom: 12px; overflow: hidden; }
+    .set-label { font-size: 13px; color: #ddd; margin-bottom: 6px; display: block; }
+    .radio-btn { display: inline-block; background: #262626; border: 1px solid #444; padding: 7px 12px; border-radius: 4px; font-size: 12px; margin-right: 6px; }
+    .radio-btn.active { background: #e50914; border-color: #e50914; font-weight: bold; }
+
+    #player-view { display: none; padding: 10px; }
+    .player-top { overflow: hidden; margin-bottom: 8px; }
+    .player-top h3 { float: left; font-size: 15px; line-height: 30px; width: 72%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .player-top button { float: right; }
+    video, iframe { width: 100%; height: 240px; background: #000; border: none; display: block; }
+    .mode-bar { margin-top: 8px; }
+    .mode-btn { font-size: 12px; padding: 6px 10px; margin-right: 6px; background: #262626; border: 1px solid #444; color: #ccc; }
+    .mode-btn.active { background: #2b5876; border-color: #4e89ae; color: #fff; font-weight: bold; }
+    .section-title { margin: 12px 0 6px; font-size: 12px; color: #aaa; font-weight: bold; }
+    .audio-btn { display: inline-block; background: #262626; border: 1px solid #444; padding: 7px 11px; border-radius: 4px; font-size: 12px; margin-right: 6px; margin-bottom: 5px; font-weight: bold; }
+    .audio-btn.active { background: #e50914; border-color: #e50914; color: #fff; }
+    .audio-btn.disabled { opacity: 0.35; }
+    .ep-btn { display: inline-block; background: #262626; border: 1px solid #444; padding: 6px 9px; border-radius: 4px; font-size: 12px; min-width: 44px; text-align: center; margin-right: 4px; margin-bottom: 4px; }
+    .ep-btn.active { background: #e50914; border-color: #e50914; font-weight: bold; }
+    .movie-desc { background: #1a1a1a; padding: 8px; border-radius: 5px; font-size: 12px; color: #ccc; line-height: 1.4; margin-top: 4px; }
+    .pagination { text-align: center; padding: 10px 0; }
+
+    .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; height: 46px; background: #1a1a1a; border-top: 1px solid #333; font-size: 0; z-index: 99; }
+    .nav-item { display: inline-block; width: 33.33%; height: 46px; line-height: 46px; text-align: center; font-size: 13px; color: #999; font-weight: bold; }
+    .nav-item.active { color: #e50914; background: #222; }
+  </style>
+</head>
+
+<body>
+  <div id="root"></div>
+  <script>
+    var UI = [
+      '<header>',
+        '<div class="header-top">',
+          '<div class="brand" onclick="quickSwitchSource()">▶ PHIM <span id="header-src-name" class="src-badge">KKPHIM</span></div>',
+          '<div class="search-box">',
+            '<input type="text" id="search-input" placeholder="Gõ vài chữ để tìm..." oninput="onSearchInput()" onkeydown="if(event.keyCode===13) searchMovie()">',
+            '<button class="primary" onclick="searchMovie()">Tìm</button>',
+          '</div>',
+        '</div>',
+        '<div id="search-suggest"></div>',
+      '</header>',
+      '<div id="browse-view">',
+        '<div id="cat-tabs" class="tabs"></div>',
+        '<div id="movie-grid" class="list"></div>',
+        '<div class="pagination">',
+          '<button onclick="changePage(-1)">« Trước</button>',
+          '<span id="page-num" style="margin: 0 12px; font-size: 13px;">Trang 1</span>',
+          '<button onclick="changePage(1)">Sau »</button>',
+        '</div>',
+      '</div>',
+      '<div id="history-view" style="display:none;">',
+        '<div style="padding: 10px 10px 2px; overflow: hidden;">',
+          '<span style="font-size: 14px; font-weight: bold; line-height: 28px;">Lịch Sử Đã Xem</span>',
+          '<button class="danger" style="float:right; font-size:12px;" onclick="clearHistory()">Xóa tất cả</button>',
+        '</div>',
+        '<div id="history-list"></div>',
+      '</div>',
+      '<div id="settings-view" style="display:none;">',
+        '<div class="set-box">',
+          '<div class="set-title">1. NGUỒN PHIM (EXTENSIONS)</div>',
+          '<div class="set-row">',
+            '<span class="set-label">Chọn nguồn phim đang sử dụng:</span>',
+            '<div id="src-btn-kk" class="radio-btn" onclick="setSource(&#39;kk&#39;, true)">Nguồn 1: KKPhim</div>',
+            '<div id="src-btn-vs" class="radio-btn" onclick="setSource(&#39;vs&#39;, true)">Nguồn 2: VSMOV</div>',
+
+          '</div>',
+          '<div style="font-size:11px; color:#888;">* Mẹo: Chạm nhanh vào logo góc trên bên trái để đổi nguồn tức thì.</div>',
+        '</div>',
+        '<div class="set-box">',
+          '<div class="set-title">2. TRÌNH PHÁT VIDEO (PLAYER)</div>',
+          '<div class="set-row">',
+            '<span class="set-label">Chế độ phát mặc định:</span>',
+            '<div id="def-mode-0" class="radio-btn" onclick="setDefaultPlayMode(0)">Luồng Chính (M3U8)</div>',
+            '<div id="def-mode-1" class="radio-btn" onclick="setDefaultPlayMode(1)">Dự Phòng (Embed)</div>',
+          '</div>',
+        '</div>',
+        '<div class="set-box">',
+          '<div class="set-title">3. BỘ NHỚ ĐỆM & DỮ LIỆU</div>',
+          '<div class="set-row">',
+            '<span class="set-label" id="cache-stat">Bộ nhớ đệm RAM: 0 mục | Lịch sử: 0 phim</span>',
+            '<button class="primary" onclick="clearAppCache()" style="margin-right:6px;">Xóa Bộ Nhớ Đệm</button>',
+            '<button class="danger" onclick="clearHistory()">Xóa Lịch Sử Xem</button>',
+          '</div>',
+          '<div id="settings-msg" style="font-size:12px; color:#4cd964; margin-top:6px;"></div>',
+        '</div>',
+      '</div>',
+      '<div id="player-view">',
+        '<div class="player-top">',
+          '<h3 id="modal-title">Đang tải...</h3>',
+          '<button class="primary" onclick="closePlayer()">« Quay lại</button>',
+        '</div>',
+        '<video id="video-player" controls playsinline webkit-playsinline></video>',
+        '<iframe id="embed-player" style="display:none;" allowfullscreen></iframe>',
+        '<div class="mode-bar">',
+          '<button id="btn-m3u8" class="mode-btn active" onclick="switchMode(0)">Luồng Chính (M3U8)</button>',
+          '<button id="btn-embed" class="mode-btn" onclick="switchMode(1)">Link Dự Phòng (Embed)</button>',
+        '</div>',
+        '<div class="section-title">1. CHỌN LUỒNG ÂM THANH:</div>',
+        '<div id="audio-group-list"></div>',
+        '<div id="sub-server-list" style="margin-top:5px;"></div>',
+        '<div class="section-title">2. CHỌN TẬP PHIM:</div>',
+        '<div id="episode-list"></div>',
+        '<div class="section-title">NỘI DUNG PHIM:</div>',
+        '<div id="modal-desc" class="movie-desc"></div>',
+        '<div class="section-title" id="related-heading" style="display:none;">PHIM TƯƠNG TỰ CÙNG THỂ LOẠI:</div>',
+        '<div id="related-grid" class="list"></div>',
+      '</div>',
+      '<div class="bottom-nav">',
+        '<div id="nav-browse" class="nav-item active" onclick="switchMainTab(&#39;browse&#39;)">Khám Phá</div>',
+        '<div id="nav-history" class="nav-item" onclick="switchMainTab(&#39;history&#39;)">Lịch Sử</div>',
+        '<div id="nav-settings" class="nav-item" onclick="switchMainTab(&#39;settings&#39;)">Cài Đặt</div>',
+
+      '</div>'
+    ];
+    document.getElementById("root").innerHTML = UI.join("");
+
+
+        var SOURCES = {
+      kk: {
+        name: "KKPHIM",
+        defaultCdn: "https://phimimg.com",
+        searchPath: "/v1/api/tim-kiem?limit=15&keyword=",
+        catPrefix: "/v1/api/the-loai/",
+        tabs: [
+          { title: "Mới Cập Nhật", path: "/v1/api/home?page=" },
+          { title: "Cổ Trang TQ", path: "/v1/api/the-loai/co-trang?country=trung-quoc&page=" },
+          { title: "Bộ Thuyết Minh", path: "/v1/api/danh-sach/phim-bo?sort_lang=thuyet-minh&country=trung-quoc&page=" },
+          { title: "Bộ Lồng Tiếng", path: "/v1/api/danh-sach/phim-bo?sort_lang=long-tieng&page=" },
+          { title: "Lẻ Thuyết Minh", path: "/v1/api/danh-sach/phim-le?sort_lang=thuyet-minh&page=" },
+          { title: "Hoạt Hình", path: "/v1/api/the-loai/hoat-hinh?limit=15&page=" },
+          { title: "Hồng Kông", path: "/v1/api/quoc-gia/hong-kong?limit=15&page=" }
+        ]
+      },
+      vs: {
+        name: "VSMOV",
+        defaultCdn: "https://vsmov.com",
+        searchPath: "/api/tim-kiem?limit=15&keyword=",
+        catPrefix: "/api/the-loai/",
+        tabs: [
+          { title: "Mới Cập Nhật", path: "/api/danh-sach/phim-moi-cap-nhat?page=" },
+          { title: "Bộ Chính Kịch", path: "/api/the-loai/chinh-kich?type=series&country=trung-quoc&page=" },
+          { title: "Thuyết Minh", path: "/api/danh-sach/phim-bo?sort_lang=thuyet-minh&page=" },
+          { title: "Cổ Trang TQ", path: "/api/the-loai/co-trang?country=trung-quoc&type=series&page=" },
+          { title: "Hoạt Hình", path: "/api/the-loai/hoat-hinh?page=" },
+          { title: "Hồng Kông", path: "/api/quoc-gia/hong-kong?type=series&page=" }
+        ]
+      }
+    };
+
+    var curSource = "kk";
+    var curMainTab = "browse";
+    var curPath = "";
+    var curPage = 1;
+    var totalPages = 1;
+    var curItems = new Array();
+    var suggestItems = new Array();
+    var relatedItems = new Array();
+    var audioList = new Array();
+    var curGroupIdx = 0;
+    var curSubIdx = 0;
+    var curEpIdx = 0;
+    var playMode = 0;
+    var savedScrollY = 0;
+    var curMovieObj = null;
+    var ramCache = {};
+    var searchTimer = null;
+
+    function initApp() {
+      try {
+        var savedSrc = localStorage.getItem("pl_source");
+        if (savedSrc && SOURCES[savedSrc]) curSource = savedSrc;
+        var savedMode = localStorage.getItem("pl_playmode");
+        if (savedMode === "1") playMode = 1;
+      } catch (e) {}
+      setSource(curSource, false);
+      updateSettingsUI();
+    }
+
+    function msg(t) {
+      document.getElementById("movie-grid").innerHTML = "<p style='padding:14px;color:#ff6b6b;font-size:13px;'>" + t + "</p>";
+    }
+
+    function api(p, cb, silent) {
+      var cacheKey = curSource + ":" + p;
+      if (ramCache[cacheKey]) {
+        cb(ramCache[cacheKey]);
+        return;
+      }
+      var x = new XMLHttpRequest();
+      x.open("GET", "/api?s=" + curSource + "&path=" + encodeURIComponent(p), true);
+      x.onreadystatechange = function() {
+        if (x.readyState === 4) {
+          if (x.status === 200) {
+            var raw = x.responseText || "";
+            if (!raw || raw.charAt(0) === "<") {
+              if (!silent) msg("Server đang bận, vui lòng bấm thử lại.");
+              return;
+            }
+            try {
+              var parsed = JSON.parse(raw);
+              var keys = Object.keys(ramCache);
+              if (keys.length >= 30) delete ramCache[keys[0]];
+              ramCache[cacheKey] = parsed;
+              cb(parsed);
+            } catch (e) {
+              if (!silent) msg("Lỗi dữ liệu, vui lòng thử lại.");
+            }
+          } else if (!silent) {
+            msg("Lỗi kết nối (" + x.status + ")");
+          }
+        }
+      };
+      x.send();
+    }
+
+    function fixImg(u, cdn, srcOverride) {
+      var s = srcOverride || curSource;
+      if (!u) return "/icon.svg";
+      if (u.indexOf("http") !== 0) {
+        while (u.charAt(0) === "/") u = u.substring(1);
+        if (s === "vs" && cdn.indexOf("uploads") === -1 && u.indexOf("uploads") === -1) {
+          u = cdn + "uploads/movies/" + u;
+        } else {
+          u = cdn + u;
+        }
+      }
+      return "/img?s=" + s + "&u=" + encodeURIComponent(u);
+    }
+
+
+        function onSearchInput() {
+      if (searchTimer) clearTimeout(searchTimer);
+      var k = document.getElementById("search-input").value.replace(/^\s+|\s+$/g, "");
+      if (k.length < 2) {
+        hideSuggest();
+        return;
+      }
+      searchTimer = setTimeout(function() {
+        var qPath = SOURCES[curSource].searchPath + encodeURIComponent(k) + "&page=1";
+        api(qPath, renderSuggestBox, true);
+      }, 400);
+    }
+
+    function renderSuggestBox(r) {
+      var all = r.items || (r.data && r.data.items) || new Array();
+      suggestItems = all.slice(0, 6);
+      var box = document.getElementById("search-suggest");
+      if (suggestItems.length === 0) {
+        box.style.display = "none";
+        return;
+      }
+      var cdn = r.pathImage || (r.data && r.data.APP_DOMAIN_CDN_IMAGE) || SOURCES[curSource].defaultCdn;
+      if (cdn.charAt(cdn.length - 1) !== "/") cdn += "/";
+
+      var h = "";
+      for (var i = 0; i < suggestItems.length; i++) {
+        var m = suggestItems[i];
+        var rawImg = (curSource === "vs") ? (m.thumb_url || m.poster_url || "") : (m.poster_url || m.thumb_url || "");
+        m._resolvedImg = fixImg(rawImg, cdn, curSource);
+        var info = (m.year ? m.year + " • " : "") + (m.lang || m.episode_current || "");
+        h += [
+          '<div class="sug-item" onclick="pickSuggest(' + i + ')">',
+            '<div class="sug-img"><img src="' + m._resolvedImg + '"></div>',
+            '<div class="sug-info">',
+              '<div class="sug-title">' + m.name + '</div>',
+              '<div class="sug-sub">' + info + '</div>',
+            '</div>',
+          '</div>'
+        ].join("");
+      }
+      h += '<div class="sug-close" onclick="hideSuggest()">✕ Đóng gợi ý</div>';
+      box.innerHTML = h;
+      box.style.display = "block";
+    }
+
+    function hideSuggest() {
+      var box = document.getElementById("search-suggest");
+      if (box) box.style.display = "none";
+    }
+
+    function pickSuggest(idx) {
+      var m = suggestItems[idx];
+      hideSuggest();
+      if (!m) return;
+      openMovieDetail(m.slug, m.name, m._resolvedImg || "", 0, 0, 0);
+    }
+
+    function switchMainTab(tabName) {
+      hideSuggest();
+      closePlayer(true);
+      curMainTab = tabName;
+      document.getElementById("browse-view").style.display = (tabName === "browse") ? "block" : "none";
+      document.getElementById("history-view").style.display = (tabName === "history") ? "block" : "none";
+      document.getElementById("settings-view").style.display = (tabName === "settings") ? "block" : "none";
+
+      document.getElementById("nav-browse").className = (tabName === "browse") ? "nav-item active" : "nav-item";
+      document.getElementById("nav-history").className = (tabName === "history") ? "nav-item active" : "nav-item";
+      document.getElementById("nav-settings").className = (tabName === "settings") ? "nav-item active" : "nav-item";
+
+      if (tabName === "history") renderHistory();
+      if (tabName === "settings") updateSettingsUI();
+    }
+
+    function setSource(srcKey, shouldReload) {
+      if (!SOURCES[srcKey]) return;
+      hideSuggest();
+      curSource = srcKey;
+      try { localStorage.setItem("pl_source", srcKey); } catch (e) {}
+      document.getElementById("header-src-name").innerText = SOURCES[srcKey].name;
+      updateSettingsUI();
+
+      var tabs = SOURCES[srcKey].tabs;
+      var h = "";
+      for (var i = 0; i < tabs.length; i++) {
+        var cls = (i === 0) ? "tab active" : "tab";
+        h += '<div class="' + cls + '" onclick="loadTabIdx(' + i + ', this)">' + tabs[i].title + '</div>';
+      }
+
+      document.getElementById("cat-tabs").innerHTML = h;
+      curPath = tabs[0].path;
+      curPage = 1;
+      totalPages = 1;
+
+      if (shouldReload) {
+        if (curMainTab !== "browse") switchMainTab("browse");
+        fetchMovies();
+      }
+    }
+
+    function quickSwitchSource() {
+      var next = (curSource === "kk") ? "vs" : "kk";
+      setSource(next, true);
+    }
+
+      function loadTabIdx(idx, el) {
+      hideSuggest();
+      var tabs = SOURCES[curSource].tabs;
+      if (!tabs[idx]) return;
+      var t = document.querySelectorAll(".tab");
+      for (var i = 0; i < t.length; i++) t[i].className = "tab";
+      if (el) el.className = "tab active";
+      curPath = tabs[idx].path;
+      curPage = 1;
+      totalPages = 1;
+      fetchMovies();
+    }
+
+
+    function changePage(d) {
+      var next = curPage + d;
+      if (next < 1 || next > totalPages) return;
+      curPage = next;
+      fetchMovies();
+      window.scrollTo(0, 0);
+    }
+
+    function searchMovie() {
+      hideSuggest();
+      var k = document.getElementById("search-input").value.replace(/^\s+|\s+$/g, "");
+      if (!k) return;
+      if (curMainTab !== "browse") switchMainTab("browse");
+      closePlayer(true);
+      curPath = SOURCES[curSource].searchPath + encodeURIComponent(k) + "&page=";
+      curPage = 1;
+      totalPages = 1;
+      fetchMovies();
+    }
+
+    function fetchMovies() {
+      document.getElementById("page-num").innerText = "Trang " + curPage + " / " + totalPages;
+      msg("Đang tải danh sách...");
+      api(curPath + curPage, renderGrid, false);
+    }
+
+    function renderGrid(r) {
+      var all = r.items || (r.data && r.data.items) || new Array();
+      var pag = (r.data && r.data.params && r.data.params.pagination) || r.pagination || null;
+      if (pag && pag.totalPages) {
+        totalPages = parseInt(pag.totalPages, 10) || 1;
+      } else {
+        totalPages = (all.length >= 15) ? (curPage + 1) : curPage;
+      }
+      document.getElementById("page-num").innerText = "Trang " + curPage + " / " + totalPages;
+
+      curItems = all.slice(0, 15);
+      var cdn = r.pathImage || (r.data && r.data.APP_DOMAIN_CDN_IMAGE) || SOURCES[curSource].defaultCdn;
+      if (cdn.charAt(cdn.length - 1) !== "/") cdn += "/";
+
+      var h = "";
+      for (var i = 0; i < curItems.length; i++) {
+        var m = curItems[i];
+        var rawImg = (curSource === "vs") ? (m.thumb_url || m.poster_url || "") : (m.poster_url || m.thumb_url || "");
+        m._resolvedImg = fixImg(rawImg, cdn, curSource);
+        var tagHtml = m.lang ? '<span class="tag">' + m.lang + '</span>' : '';
+        var epInfo = m.episode_current ? m.episode_current : (m.year ? String(m.year) : "");
+        var epHtml = epInfo ? '<span class="ep-badge">' + epInfo + '</span>' : '';
+
+        h += [
+          '<div class="card" onclick="openIdx(' + i + ')">',
+            '<div class="card-inner">',
+              '<div class="card-img"><img src="' + m._resolvedImg + '">' + tagHtml + epHtml + '</div>',
+              '<div class="card-title">' + m.name + '</div>',
+            '</div>',
+          '</div>'
+        ].join("");
+      }
+      if (!h) msg("Không có phim ở mục này.");
+      else document.getElementById("movie-grid").innerHTML = h;
+    }
+
+
+        function addServerToGroups(srv) {
+      var nameLow = String(srv.server_name || "").toLowerCase();
+      if (nameLow.indexOf("lồng tiếng") !== -1 || nameLow.indexOf("long tieng") !== -1) {
+        audioList[2].items.push(srv);
+      } else if (nameLow.indexOf("thuyết minh") !== -1 || nameLow.indexOf("thuyet minh") !== -1) {
+        audioList[1].items.push(srv);
+      } else {
+        audioList[0].items.push(srv);
+      }
+    }
+
+    function openIdx(idx) {
+      var m = curItems[idx];
+      if (!m) return;
+      openMovieDetail(m.slug, m.name, m._resolvedImg || "", 0, 0, 0);
+    }
+
+    function openRelatedIdx(idx) {
+      var m = relatedItems[idx];
+      if (!m) return;
+      openMovieDetail(m.slug, m.name, m._resolvedImg || "", 0, 0, 0);
+    }
+
+    function loadRelatedMovies(cats, currentSlug) {
+      var relBox = document.getElementById("related-grid");
+      var relHead = document.getElementById("related-heading");
+      if (!cats || cats.length === 0 || !cats[0].slug) {
+        relHead.style.display = "none";
+        relBox.innerHTML = "";
+        return;
+      }
+      relHead.style.display = "block";
+      relHead.innerText = "PHIM CÙNG THỂ LOẠI (" + (cats[0].name || "TƯƠNG TỰ").toUpperCase() + "):";
+      relBox.innerHTML = "<span style='color:#777;font-size:12px;padding:4px;'>Đang tải gợi ý...</span>";
+
+      var relPath = SOURCES[curSource].catPrefix + cats[0].slug + "?page=";
+      api(relPath, function(r) {
+        var all = r.items || (r.data && r.data.items) || new Array();
+        var filtered = new Array();
+        for (var i = 0; i < all.length; i++) {
+          if (all[i].slug !== currentSlug) filtered.push(all[i]);
+          if (filtered.length >= 6) break;
+        }
+        relatedItems = filtered;
+        if (relatedItems.length === 0) {
+          relBox.innerHTML = "<span style='color:#777;font-size:12px;padding:4px;'>Không có phim tương tự.</span>";
+          return;
+        }
+        var cdn = r.pathImage || (r.data && r.data.APP_DOMAIN_CDN_IMAGE) || SOURCES[curSource].defaultCdn;
+        if (cdn.charAt(cdn.length - 1) !== "/") cdn += "/";
+
+        var h = "";
+        for (var j = 0; j < relatedItems.length; j++) {
+          var m = relatedItems[j];
+          var rawImg = (curSource === "vs") ? (m.thumb_url || m.poster_url || "") : (m.poster_url || m.thumb_url || "");
+          m._resolvedImg = fixImg(rawImg, cdn, curSource);
+          var tagHtml = m.lang ? '<span class="tag">' + m.lang + '</span>' : '';
+          h += [
+            '<div class="card" onclick="openRelatedIdx(' + j + ')">',
+              '<div class="card-inner">',
+                '<div class="card-img"><img src="' + m._resolvedImg + '">' + tagHtml + '</div>',
+                '<div class="card-title">' + m.name + '</div>',
+              '</div>',
+            '</div>'
+          ].join("");
+        }
+        relBox.innerHTML = h;
+      }, true);
+    }
+
+    function openMovieDetail(slug, fallbackName, thumbUrl, targetGroup, targetSub, targetEp) {
+      hideSuggest();
+      savedScrollY = window.pageYOffset || 0;
+      document.getElementById("browse-view").style.display = "none";
+      document.getElementById("history-view").style.display = "none";
+      document.getElementById("settings-view").style.display = "none";
+      document.getElementById("player-view").style.display = "block";
+      window.scrollTo(0, 0);
+
+      document.getElementById("modal-title").innerText = "Đang tải...";
+      document.getElementById("audio-group-list").innerHTML = "";
+      document.getElementById("sub-server-list").innerHTML = "";
+      document.getElementById("episode-list").innerHTML = "";
+      document.getElementById("related-grid").innerHTML = "";
+
+      curMovieObj = { slug: slug, name: fallbackName, thumb: thumbUrl, source: curSource };
+
+      audioList = [
+        { title: "Vietsub", items: new Array() },
+        { title: "Thuyết Minh", items: new Array() },
+        { title: "Lồng Tiếng", items: new Array() }
+      ];
+
+      api("/api/phim/" + slug, function(r) {
+        var mv = r.movie || (r.data && r.data.item) || {};
+        curMovieObj.name = mv.name || fallbackName || "Chi tiết";
+        if (!curMovieObj.thumb) {
+          var raw = mv.poster_url || mv.thumb_url || "";
+          curMovieObj.thumb = fixImg(raw, SOURCES[curSource].defaultCdn, curSource);
+        }
+        document.getElementById("modal-title").innerText = curMovieObj.name;
+        document.getElementById("modal-desc").innerHTML = mv.content || "";
+
+        loadRelatedMovies(mv.category || new Array(), slug);
+
+        var epsData = r.episodes || mv.episodes || new Array();
+        for (var i = 0; i < epsData.length; i++) {
+          addServerToGroups(epsData[i]);
+        }
+
+        if (targetGroup > 0 && audioList[targetGroup] && audioList[targetGroup].items.length > 0) {
+          curGroupIdx = targetGroup;
+        } else {
+          curGroupIdx = 0;
+          if (curPath.indexOf("thuyet-minh") !== -1 && audioList[1].items.length > 0) curGroupIdx = 1;
+          else if (curPath.indexOf("long-tieng") !== -1 && audioList[2].items.length > 0) curGroupIdx = 2;
+          else if (audioList[0].items.length > 0) curGroupIdx = 0;
+          else if (audioList[1].items.length > 0) curGroupIdx = 1;
+          else if (audioList[2].items.length > 0) curGroupIdx = 2;
+        }
+
+        curSubIdx = (audioList[curGroupIdx].items[targetSub]) ? targetSub : 0;
+        renderAudioTabs();
+        renderSubServers();
+        renderEpisodes(targetEp || 0);
+      }, false);
+    }
+
+
+        function renderAudioTabs() {
+      var h = "";
+      for (var i = 0; i < audioList.length; i++) {
+        var g = audioList[i];
+        var count = g.items.length;
+        var cls = "audio-btn";
+        if (i === curGroupIdx) cls += " active";
+        if (count === 0) cls += " disabled";
+        var clickAttr = (count > 0) ? ' onclick="selectAudioGroup(' + i + ')"' : '';
+        h += '<div class="' + cls + '"' + clickAttr + '>' + g.title + ' (' + count + ')</div>';
+      }
+      document.getElementById("audio-group-list").innerHTML = h;
+    }
+
+    function selectAudioGroup(idx) {
+      if (!audioList[idx] || audioList[idx].items.length === 0) return;
+      curGroupIdx = idx;
+      curSubIdx = 0;
+      renderAudioTabs();
+      renderSubServers();
+      renderEpisodes(0);
+    }
+
+    function renderSubServers() {
+      var list = (audioList[curGroupIdx] && audioList[curGroupIdx].items) || new Array();
+      if (list.length <= 1) {
+        document.getElementById("sub-server-list").innerHTML = "";
+        return;
+      }
+      var h = "";
+      for (var i = 0; i < list.length; i++) {
+        var cls = (i === curSubIdx) ? "ep-btn active" : "ep-btn";
+        h += '<div class="' + cls + '" onclick="selectSubServer(' + i + ')">' + (list[i].server_name || ("Link " + (i + 1))) + '</div>';
+      }
+      document.getElementById("sub-server-list").innerHTML = h;
+    }
+
+    function selectSubServer(i) {
+      curSubIdx = i;
+      renderSubServers();
+      renderEpisodes(0);
+    }
+
+    function renderEpisodes(ep) {
+      var list = (audioList[curGroupIdx] && audioList[curGroupIdx].items) || new Array();
+      var srv = list[curSubIdx];
+      if (!srv) {
+        document.getElementById("episode-list").innerHTML = "<span style='color:#888;font-size:12px;'>Chưa có tập phim cho luồng này.</span>";
+        return;
+      }
+      var eps = srv.server_data || new Array();
+      var h = "";
+      for (var i = 0; i < eps.length; i++) {
+        var epLabel = String(eps[i].name || "");
+        if (epLabel && epLabel.toLowerCase().indexOf("tập") === -1 && epLabel.toLowerCase().indexOf("full") === -1) {
+          epLabel = "Tập " + epLabel;
+        }
+        h += '<div class="ep-btn" id="ep-' + i + '" onclick="playEp(' + i + ')">' + epLabel + '</div>';
+      }
+      document.getElementById("episode-list").innerHTML = h;
+      if (eps.length > 0) playEp(ep < eps.length ? ep : 0);
+    }
+
+    function destroyVideoElement() {
+      var oldV = document.getElementById("video-player");
+      if (oldV) {
+        try {
+          oldV.onended = null;
+          oldV.pause();
+          oldV.removeAttribute("src");
+          oldV.load();
+        } catch (e) {}
+        if (oldV.parentNode) oldV.parentNode.removeChild(oldV);
+      }
+    }
+
+    function createFreshVideoElement() {
+      destroyVideoElement();
+      var v = document.createElement("video");
+      v.id = "video-player";
+      v.setAttribute("controls", "controls");
+      v.setAttribute("playsinline", "playsinline");
+      v.setAttribute("webkit-playsinline", "webkit-playsinline");
+      var f = document.getElementById("embed-player");
+      f.parentNode.insertBefore(v, f);
+      return v;
+    }
+
+    function switchMode(mode) {
+      playMode = mode;
+      document.getElementById("btn-m3u8").className = (mode === 0) ? "mode-btn active" : "mode-btn";
+      document.getElementById("btn-embed").className = (mode === 1) ? "mode-btn active" : "mode-btn";
+      playEp(curEpIdx);
+    }
+
+    function playStreamOnVideo(f, streamUrl, ep, eps) {
+      f.src = "about:blank";
+      f.style.display = "none";
+      var freshV = createFreshVideoElement();
+      freshV.style.display = "block";
+      freshV.src = streamUrl;
+      freshV.load();
+      freshV.play();
+      freshV.onended = function() {
+        if (ep + 1 < eps.length) playEp(ep + 1);
+      };
+    }
+
+    function playEp(ep) {
+      var list = (audioList[curGroupIdx] && audioList[curGroupIdx].items) || new Array();
+      var srv = list[curSubIdx];
+      var eps = (srv && srv.server_data) || new Array();
+      if (!eps[ep]) return;
+
+      curEpIdx = ep;
+      var btns = document.querySelectorAll("#episode-list .ep-btn");
+      for (var i = 0; i < btns.length; i++) btns[i].className = "ep-btn";
+      var ab = document.getElementById("ep-" + ep);
+      if (ab) ab.className = "ep-btn active";
+
+      saveHistoryItem(eps[ep].name || String(ep + 1));
+
+      document.getElementById("btn-m3u8").className = (playMode === 0) ? "mode-btn active" : "mode-btn";
+      document.getElementById("btn-embed").className = (playMode === 1) ? "mode-btn active" : "mode-btn";
+
+      var f = document.getElementById("embed-player");
+      var m3u8Url = eps[ep].link_m3u8 || "";
+      var embedUrl = eps[ep].link_embed || "";
+
+      if (playMode === 1 && embedUrl) {
+        destroyVideoElement();
+        f.style.display = "block";
+        f.src = embedUrl;
+        return;
+      }
+
+      var streamUrl = m3u8Url;
+      if (!streamUrl && embedUrl.indexOf("/video/") !== -1) {
+        var rawM3u8 = embedUrl.replace("/video/", "/stream/") + "/master.m3u8";
+        var embedOrigin = embedUrl.split("/video/")[0];
+        streamUrl = "/m3u8?u=" + encodeURIComponent(rawM3u8) + "&o=" + encodeURIComponent(embedOrigin);
+      }
+
+      if (streamUrl) {
+        playStreamOnVideo(f, streamUrl, ep, eps);
+      } else if (embedUrl) {
+        destroyVideoElement();
+        f.style.display = "block";
+        f.src = embedUrl;
+      }
+    }
+
+    function closePlayer() {
+      destroyVideoElement();
+      var f = document.getElementById("embed-player");
+      if (f) {
+        f.src = "about:blank";
+        f.style.display = "none";
+      }
+      document.getElementById("player-view").style.display = "none";
+      document.getElementById("browse-view").style.display = "block";
+      window.scrollTo(0, savedScrollY);
+    }
+
+
+        function getHistory() {
+      try {
+        var raw = localStorage.getItem("pl_history");
+        return raw ? JSON.parse(raw) : new Array();
+      } catch (e) { return new Array(); }
+    }
+
+    function saveHistoryItem(epName) {
+      if (!curMovieObj || !curMovieObj.slug) return;
+      var list = getHistory();
+      var filtered = new Array();
+      for (var i = 0; i < list.length; i++) {
+        if (!(list[i].slug === curMovieObj.slug && list[i].source === curMovieObj.source)) {
+          filtered.push(list[i]);
+        }
+      }
+      var audioTitle = (audioList[curGroupIdx] && audioList[curGroupIdx].title) || "";
+      filtered.unshift({
+        slug: curMovieObj.slug,
+        name: curMovieObj.name,
+        thumb: curMovieObj.thumb,
+        source: curMovieObj.source,
+        epName: epName,
+        audioTitle: audioTitle,
+        groupIdx: curGroupIdx,
+        subIdx: curSubIdx,
+        epIdx: curEpIdx
+      });
+      if (filtered.length > 40) filtered = filtered.slice(0, 40);
+      try { localStorage.setItem("pl_history", JSON.stringify(filtered)); } catch (e) {}
+    }
+
+    function renderHistory() {
+      var list = getHistory();
+      var box = document.getElementById("history-list");
+      if (list.length === 0) {
+        box.innerHTML = "<p style='padding:20px;text-align:center;color:#777;font-size:13px;'>Chưa có lịch sử xem phim.</p>";
+        return;
+      }
+      var h = "";
+      for (var i = 0; i < list.length; i++) {
+        var it = list[i];
+        var srcLabel = SOURCES[it.source] ? SOURCES[it.source].name : "KKPHIM";
+        var epTxt = String(it.epName || "1");
+        if (epTxt.toLowerCase().indexOf("tập") === -1 && epTxt.toLowerCase().indexOf("full") === -1) epTxt = "Tập " + epTxt;
+
+        h += [
+          '<div class="hist-item" onclick="resumeHistory(' + i + ')">',
+            '<div class="hist-thumb"><img src="' + (it.thumb || "/icon.svg") + '"></div>',
+            '<div class="hist-info">',
+              '<div class="hist-title">' + it.name + '</div>',
+              '<div class="hist-meta">Đang xem: <strong style="color:#fff;">' + epTxt + '</strong> (' + (it.audioTitle || "") + ')</div>',
+              '<span class="hist-src">' + srcLabel + '</span>',
+            '</div>',
+            '<button class="hist-del" onclick="event.stopPropagation(); deleteHistoryIdx(' + i + ')">✕</button>',
+          '</div>'
+        ].join("");
+      }
+      box.innerHTML = h;
+    }
+
+    function resumeHistory(idx) {
+      var list = getHistory();
+      var it = list[idx];
+      if (!it) return;
+      if (it.source && SOURCES[it.source] && curSource !== it.source) {
+        setSource(it.source, false);
+      }
+      openMovieDetail(it.slug, it.name, it.thumb, it.groupIdx || 0, it.subIdx || 0, it.epIdx || 0);
+    }
+
+    function deleteHistoryIdx(idx) {
+      var list = getHistory();
+      list.splice(idx, 1);
+      try { localStorage.setItem("pl_history", JSON.stringify(list)); } catch (e) {}
+      renderHistory();
+      updateSettingsUI();
+    }
+
+    function clearHistory() {
+      try { localStorage.removeItem("pl_history"); } catch (e) {}
+      renderHistory();
+      updateSettingsUI();
+      showSettingsMsg("Đã xóa toàn bộ lịch sử xem!");
+    }
+
+    function setDefaultPlayMode(m) {
+      playMode = m;
+      try { localStorage.setItem("pl_playmode", String(m)); } catch (e) {}
+      updateSettingsUI();
+      showSettingsMsg("Đã lưu chế độ phát mặc định.");
+    }
+
+    function clearAppCache() {
+      ramCache = {};
+      try {
+        for (var k in localStorage) {
+          if (localStorage.hasOwnProperty(k) && k !== "pl_source" && k !== "pl_playmode" && k !== "pl_history") {
+            localStorage.removeItem(k);
+          }
+        }
+      } catch (e) {}
+      updateSettingsUI();
+      showSettingsMsg("Đã giải phóng bộ nhớ đệm thành công!");
+    }
+
+    function updateSettingsUI() {
+      document.getElementById("src-btn-kk").className = (curSource === "kk") ? "radio-btn active" : "radio-btn";
+      document.getElementById("src-btn-vs").className = (curSource === "vs") ? "radio-btn active" : "radio-btn";
+      document.getElementById("def-mode-0").className = (playMode === 0) ? "radio-btn active" : "radio-btn";
+      document.getElementById("def-mode-1").className = (playMode === 1) ? "radio-btn active" : "radio-btn";
+
+      var cacheCount = Object.keys(ramCache).length;
+      var histCount = getHistory().length;
+      document.getElementById("cache-stat").innerText = "Bộ nhớ đệm RAM: " + cacheCount + " mục | Lịch sử: " + histCount + " phim";
+    }
+
+    function showSettingsMsg(txt) {
+      var el = document.getElementById("settings-msg");
+      el.innerText = txt;
+      setTimeout(function() { el.innerText = ""; }, 2500);
+    }
+
+    initApp();
+    fetchMovies();
+  </script>
+</body>
+</html>`;
+
+    return new Response(html, {
+      headers: {
+        "Content-Type": "text/html;charset=UTF-8",
+        "Cache-Control": "no-store, no-cache, must-revalidate"
+      }
+    });
+  }
+};
