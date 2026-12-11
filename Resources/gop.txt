@@ -194,7 +194,7 @@ export default {
 </head>
 
 
-//Phần 2B: Khung HTML (Header, Trang chủ, Trình phát, Lịch sử, Cài đặt, Footer)
+<!-- Phần 2B: Khung HTML (Header, Trang chủ, Trình phát) -->
 
   <body>
   <header>
@@ -279,7 +279,7 @@ export default {
     <div id="nav-settings" class="nav-item" onclick="switchMainTab('settings')">Cài đặt</div>
   </footer>
 
-// Phần 3A: JavaScript Cấu hình nguồn (SOURCES), Biến & API
+<!--Phần 3A: JavaScript Cấu hình nguồn (SOURCES), Biến & API-->
 
     <script>
     var SOURCES = {
@@ -289,14 +289,16 @@ export default {
         searchPath: "/v1/api/tim-kiem?limit=15&keyword=",
         catPrefix: "/v1/api/the-loai/",
         tabs: [
+         
           { title: "Mới Cập Nhật", path: "/v1/api/home?page=" },
-          { title: "Cổ Trang TQ", path: "/v1/api/the-loai/co-trang?country=trung-quoc&page=" },
+          { title: "Cổ Trang TQ", path: "/v1/api/danh-sach/phim-bo?category=co-trang,tien-hiep&country=trung-quoc&page=" },
           { title: "Bộ Thuyết Minh", path: "/v1/api/danh-sach/phim-bo?sort_lang=thuyet-minh&country=trung-quoc&page=" },
           { title: "Bộ Lồng Tiếng", path: "/v1/api/danh-sach/phim-bo?sort_lang=long-tieng&page=" },
           { title: "Lẻ Thuyết Minh", path: "/v1/api/danh-sach/phim-le?sort_lang=thuyet-minh&page=" },
           { title: "Hoạt Hình", path: "/v1/api/the-loai/hoat-hinh?limit=15&page=" },
-          { title: "Hồng Kông", path: "/v1/api/quoc-gia/hong-kong?limit=15&page=" }
+          { title: "Hồng Kông", path: "/v1/api/quoc-gia/hong-kong?page=" }
         ]
+
       },
       vs: {
         name: "VSMOV",
