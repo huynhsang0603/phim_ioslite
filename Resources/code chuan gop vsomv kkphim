@@ -103,24 +103,21 @@ export default {
       }
     }
 
-        // 4. Proxy M3U8 (Tương thích cả KKPhim và VSMOV + Lọc nét cao nhất)
+               // 4. Proxy M3U8 cho luồng phim VSMOV (Vượt Referer & Khóa luồng 1080p cao nhất)
     if (url.pathname === "/m3u8") {
       const targetUrl = url.searchParams.get("u") || "";
       if (!targetUrl) return new Response("", { status: 400 });
-      const refOrigin = url.searchParams.get("o") || "";
-
-      const fetchHeaders = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-        "Accept": "*/*"
-      };
-      // Chỉ gắn Origin/Referer cho VSMOV, để trống với KKPhim tránh bị chặn 403
-      if (refOrigin) {
-        fetchHeaders["Origin"] = refOrigin;
-        fetchHeaders["Referer"] = refOrigin + "/";
-      }
+      const refOrigin = url.searchParams.get("o") || new URL(targetUrl).origin;
 
       try {
-        const res = await fetch(targetUrl, { headers: fetchHeaders });
+        const res = await fetch(targetUrl, {
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            "Accept": "*/*",
+            "Origin": refOrigin,
+            "Referer": refOrigin + "/"
+          }
+        });
         if (!res.ok) return new Response("", { status: res.status });
 
         const contentType = res.headers.get("Content-Type") || "";
@@ -129,9 +126,9 @@ export default {
           const baseUrl = targetUrl.substring(0, targetUrl.lastIndexOf("/") + 1);
           const originUrl = new URL(targetUrl).origin;
           const rawLines = m3u8Text.split("\n");
-          const oParam = refOrigin ? ("&o=" + encodeURIComponent(refOrigin)) : "";
+          const oParam = "&o=" + encodeURIComponent(refOrigin);
 
-          // Lọc luồng có BANDWIDTH cao nhất (1080p)
+          // Lọc giữ duy nhất luồng có BANDWIDTH cao nhất (1080p) nếu là master playlist
           if (m3u8Text.indexOf("#EXT-X-STREAM-INF") !== -1) {
             let bestBw = -1;
             let bestInfo = "";
@@ -142,7 +139,7 @@ export default {
                 const match = line.match(/BANDWIDTH=(\d+)/);
                 const bw = match ? parseInt(match[1], 10) : 0;
                 const nextUri = (rawLines[i + 1] || "").trim();
-                if (nextUri && bw > bestBw) {
+                if (nextUri && nextUri.charAt(0) !== "#" && bw >= bestBw) {
                   bestBw = bw;
                   bestInfo = line;
                   bestUri = nextUri;
@@ -158,6 +155,7 @@ export default {
             }
           }
 
+          // Trả về danh sách các mảnh video gốc (.png / .ts) để Safari tự tải trực tiếp
           const lines = rawLines.map(line => {
             const trimmed = line.trim();
             if (!trimmed || trimmed.charAt(0) === "#") return line;
@@ -170,6 +168,7 @@ export default {
             headers: { "Content-Type": "application/vnd.apple.mpegurl", "Access-Control-Allow-Origin": "*" }
           });
         }
+
         return new Response(res.body, {
           headers: { "Content-Type": "video/mp2t", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=86400" }
         });
@@ -177,7 +176,7 @@ export default {
         return new Response("", { status: 502 });
       }
     }
-    
+
 
   // Phần 2A : Giao diện CSS  (Tối ưu Safari iOS 10)
       const html = `<!DOCTYPE html>
@@ -404,12 +403,27 @@ export default {
       if (el) el.innerHTML = "<p style='padding:14px;color:#ff6b6b;font-size:13px;'>" + t + "</p>";
     }
 
-    function api(p, cb, silent) {
-      var cacheKey = curSource + ":" + p;
+        function api(p, cb, silent) {
+      var cacheKey = "pl_c_" + curSource + "_" + p;
       if (ramCache[cacheKey]) {
         cb(ramCache[cacheKey]);
         return;
       }
+
+      // 1. Kiểm tra bộ nhớ lưu trữ trên máy (localStorage) còn hạn trong 30 phút
+      try {
+        var savedRaw = localStorage.getItem(cacheKey);
+        if (savedRaw) {
+          var savedObj = JSON.parse(savedRaw);
+          if (savedObj && savedObj.t && (new Date().getTime() - savedObj.t < 1800000)) {
+            ramCache[cacheKey] = savedObj.d;
+            cb(savedObj.d);
+            return;
+          }
+        }
+      } catch (e) {}
+
+      // 2. Nếu chưa có hoặc đã quá 30 phút thì mới tải mới từ Server
       var x = new XMLHttpRequest();
       x.open("GET", "/api?s=" + curSource + "&path=" + encodeURIComponent(p), true);
       x.onreadystatechange = function() {
@@ -423,8 +437,19 @@ export default {
             try {
               var parsed = JSON.parse(raw);
               var keys = Object.keys(ramCache);
-              if (keys.length >= 12) delete ramCache[keys[0]];
+              if (keys.length >= 15) delete ramCache[keys[0]];
               ramCache[cacheKey] = parsed;
+
+              // Lưu cache danh sách vào máy (bỏ qua chi tiết phim lẻ để tiết kiệm dung lượng)
+              if (p.indexOf("/phim/") === -1) {
+                try {
+                  localStorage.setItem(cacheKey, JSON.stringify({ t: new Date().getTime(), d: parsed }));
+                } catch (err) {
+                  // Nếu đầy bộ nhớ localStorage trên iOS, tự dọn cache cũ
+                  clearOldStorageCache();
+                }
+              }
+
               cb(parsed);
             } catch (e) {
               if (!silent) msg("Lỗi dữ liệu, vui lòng thử lại.");
@@ -435,6 +460,19 @@ export default {
         }
       };
       x.send();
+    }
+
+    function clearOldStorageCache() {
+      try {
+        var toRemove = new Array();
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (k && k.indexOf("pl_c_") === 0) toRemove.push(k);
+        }
+        for (var j = 0; j < toRemove.length; j++) {
+          localStorage.removeItem(toRemove[j]);
+        }
+      } catch (e) {}
     }
 
     function fixImg(u, cdn, srcOverride) {
@@ -891,31 +929,20 @@ export default {
 
 
 
-//Phần 4B: JavaScript Phát Video/Embed, Lịch sử, Cài đặt & Kết thúc
+//Phần 4B: JavaScript Phát Video/Embed, Lịch sử & Kết thúc
 
-       function destroyVideoElement() {
-      var oldV = document.getElementById("video-player");
-      if (oldV) {
+    function stopVideoCleanly() {
+      var v = document.getElementById("video-player");
+      if (v) {
         try {
-          oldV.onended = null;
-          oldV.pause();
-          oldV.removeAttribute("src");
-          oldV.load();
+          v.onended = null;
+          v.onerror = null;
+          v.pause();
+          v.removeAttribute("src");
+          v.src = "";
+          v.load();
         } catch (e) {}
-        if (oldV.parentNode) oldV.parentNode.removeChild(oldV);
       }
-    }
-
-    function createFreshVideoElement() {
-      destroyVideoElement();
-      var v = document.createElement("video");
-      v.id = "video-player";
-      v.setAttribute("controls", "controls");
-      v.setAttribute("playsinline", "playsinline");
-      v.setAttribute("webkit-playsinline", "webkit-playsinline");
-      var f = document.getElementById("embed-player");
-      f.parentNode.insertBefore(v, f);
-      return v;
     }
 
     function switchMode(mode) {
@@ -928,14 +955,23 @@ export default {
     function playStreamOnVideo(f, streamUrl, ep, eps) {
       f.src = "about:blank";
       f.style.display = "none";
-      var freshV = createFreshVideoElement();
-      freshV.style.display = "block";
-      freshV.src = streamUrl;
-      freshV.load();
-      freshV.play();
-      freshV.onended = function() {
-        if (ep + 1 < eps.length) playEp(ep + 1);
-      };
+
+      var v = document.getElementById("video-player");
+      if (!v) return;
+
+      stopVideoCleanly();
+      v.style.display = "block";
+
+      setTimeout(function() {
+        v.src = streamUrl;
+        v.load();
+        try { v.play(); } catch (e) {}
+        v.onended = function() {
+          if (ep + 1 < eps.length) {
+            setTimeout(function() { playEp(ep + 1); }, 300);
+          }
+        };
+      }, 120);
     }
 
     function playEp(ep) {
@@ -955,29 +991,41 @@ export default {
       document.getElementById("btn-m3u8").className = (playMode === 0) ? "mode-btn active" : "mode-btn";
       document.getElementById("btn-embed").className = (playMode === 1) ? "mode-btn active" : "mode-btn";
 
+      var v = document.getElementById("video-player");
       var f = document.getElementById("embed-player");
       var m3u8Url = eps[ep].link_m3u8 || "";
       var embedUrl = eps[ep].link_embed || "";
 
       if (playMode === 1 && embedUrl) {
-        destroyVideoElement();
+        stopVideoCleanly();
+        if (v) v.style.display = "none";
         f.style.display = "block";
         f.src = embedUrl;
         return;
       }
 
-      var streamUrl = m3u8Url ? ("/m3u8?u=" + encodeURIComponent(m3u8Url)) : "";
-      if (!streamUrl && embedUrl.indexOf("/video/") !== -1) {
-      var rawM3u8 = embedUrl.replace("/video/", "/stream/") + "/master.m3u8";
-      var embedOrigin = embedUrl.split("/video/")[0];
-      streamUrl = "/m3u8?u=" + encodeURIComponent(rawM3u8) + "&o=" + encodeURIComponent(embedOrigin);
-      }
+      var streamUrl = "";
 
+      if (curSource === "kk") {
+        // KKPHIM: Chạy trực tiếp trên bộ giải mã Safari iOS 10 (không qua Worker)
+        streamUrl = m3u8Url;
+      } else {
+        // VSMOV: Chuyển sang master.m3u8 và đi qua Worker /m3u8 để vượt Referer & ép 1080p
+        if (embedUrl.indexOf("/video/") !== -1) {
+          var rawM3u8 = embedUrl.replace("/video/", "/stream/") + "/master.m3u8";
+          var embedOrigin = embedUrl.split("/video/")[0];
+          streamUrl = "/m3u8?u=" + encodeURIComponent(rawM3u8) + "&o=" + encodeURIComponent(embedOrigin);
+        } else if (m3u8Url) {
+          var m3u8Origin = m3u8Url.split("/").slice(0, 3).join("/");
+          streamUrl = "/m3u8?u=" + encodeURIComponent(m3u8Url) + "&o=" + encodeURIComponent(m3u8Origin);
+        }
+      }
 
       if (streamUrl) {
         playStreamOnVideo(f, streamUrl, ep, eps);
       } else if (embedUrl) {
-        destroyVideoElement();
+        stopVideoCleanly();
+        if (v) v.style.display = "none";
         f.style.display = "block";
         f.src = embedUrl;
       }
@@ -1031,14 +1079,18 @@ export default {
       alert("Đã xóa toàn bộ lịch sử xem!");
     }
 
-    function clearAppCache() {
+      function clearAppCache() {
       var count = Object.keys(ramCache).length;
       ramCache = {};
-      alert("Đã giải phóng " + count + " mục bộ nhớ đệm RAM!");
+      clearOldStorageCache();
+      alert("Đã dọn bộ nhớ đệm (" + count + " mục) và làm mới dữ liệu!");
+      buildNuvioCatalogs();
     }
 
     function closePlayer(skipRestore) {
-      destroyVideoElement();
+      stopVideoCleanly();
+      var v = document.getElementById("video-player");
+      if (v) v.style.display = "none";
       var f = document.getElementById("embed-player");
       if (f) {
         f.src = "about:blank";
