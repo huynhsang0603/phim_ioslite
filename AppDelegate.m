@@ -1,18 +1,13 @@
 #import "AppDelegate.h"
+#import <WebKit/WebKit.h>
 
-@interface AppDelegate () <UIWebViewDelegate>
-@property (strong, nonatomic) UIWebView *webView;
+@interface AppDelegate () <WKNavigationDelegate, WKUIDelegate>
+@property (strong, nonatomic) WKWebView *webView;
 @end
 
 @implementation AppDelegate
 
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
-    NSDictionary *userAgentDict = @{
-        @"UserAgent": @"Mozilla/5.0 (iPad; CPU OS 10_3_3 like Mac OS X) AppleWebKit/603.3.8 (KHTML, like Gecko) Version/10.0 Mobile/14G60 Safari/602.1"
-    };
-    [[NSUserDefaults standardUserDefaults] registerDefaults:userAgentDict];
-
-    // Khởi tạo Window không tham số để iOS tự cấp đúng 100% kích thước màn hình thật
     self.window = [[UIWindow alloc] init];
     self.window.backgroundColor = [UIColor blackColor];
 
@@ -21,19 +16,29 @@
     self.window.rootViewController = vc;
     [self.window makeKeyAndVisible];
 
-    // Khởi tạo WebView với CGRectZero và dùng Auto Layout để tránh hoàn toàn _objc_msgSend_stret
-    self.webView = [[UIWebView alloc] initWithFrame:CGRectZero];
+    // Cấu hình WKWebView tối ưu cho iOS 10 32-bit (Tự chuyển tập mượt, không tràn RAM)
+    WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];
+    config.allowsInlineMediaPlayback = YES;
+    if ([config respondsToSelector:@selector(setRequiresUserActionForMediaPlayback:)]) {
+        config.requiresUserActionForMediaPlayback = NO;
+    }
+
+    // Dùng CGRectZero + Auto Layout để tránh lỗi _objc_msgSend_stret trên kiến trúc 32-bit
+    self.webView = [[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
     self.webView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.webView.delegate = self;
-    self.webView.scalesPageToFit = NO;
-    self.webView.allowsInlineMediaPlayback = NO;
-    self.webView.mediaPlaybackRequiresUserAction = NO;
+    self.webView.navigationDelegate = self;
+    self.webView.UIDelegate = self;
     self.webView.backgroundColor = [UIColor blackColor];
     self.webView.opaque = NO;
+    self.webView.scrollView.bounces = NO;
+
+    if ([self.webView respondsToSelector:@selector(setCustomUserAgent:)]) {
+        self.webView.customUserAgent = @"Mozilla/5.0 (iPad; CPU OS 10_3_3 like Mac OS X) AppleWebKit/603.3.8 (KHTML, like Gecko) Version/10.0 Mobile/14G60 Safari/602.1";
+    }
 
     [vc.view addSubview:self.webView];
 
-    // Neo 4 cạnh của WebView khít màn hình (cách đỉnh 20pt để tránh đè lên thanh pin/sóng)
+    // Neo 4 cạnh của WebView khít màn hình (cách đỉnh 20pt tránh đè thanh pin/sóng)
     [NSLayoutConstraint activateConstraints:@[
         [self.webView.topAnchor constraintEqualToAnchor:vc.view.topAnchor constant:20.0],
         [self.webView.bottomAnchor constraintEqualToAnchor:vc.view.bottomAnchor],
@@ -41,6 +46,7 @@
         [self.webView.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor]
     ]];
 
+    // Giữ nguyên thao tác vuốt phải để quay lại và chạm 3 ngón tay để tải lại trang
     UISwipeGestureRecognizer *swipeRight = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(handleSwipeRight:)];
     swipeRight.direction = UISwipeGestureRecognizerDirectionRight;
     [self.webView addGestureRecognizer:swipeRight];
@@ -51,10 +57,24 @@
 
     NSString *fullURL = [@"https://lingering-hat-1d8f.huynhluan0603." stringByAppendingString:@"workers.dev/"];
     NSURL *url = [NSURL URLWithString:fullURL];
-    NSURLRequest *request = [NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20.0];
+    NSURLRequest *request = [NSURLRequest requestWithURL:url cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:20.0];
     [self.webView loadRequest:request];
 
     return YES;
+}
+
+// Hỗ trợ hiển thị thông báo alert() từ nút Dọn RAM / Xóa lịch sử
+- (void)webView:(WKWebView *)webView runJavaScriptAlertPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(void))completionHandler {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:nil message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        completionHandler();
+    }]];
+    [self.window.rootViewController presentViewController:alert animated:YES completion:nil];
+}
+
+// Tự động nạp lại trang nếu tiến trình WebContent của iOS 10 bị thu hồi RAM khi chạy ngầm
+- (void)webViewWebContentProcessDidTerminate:(WKWebView *)webView {
+    [webView reload];
 }
 
 - (void)handleSwipeRight:(UISwipeGestureRecognizer *)gesture {
