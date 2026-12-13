@@ -1,11 +1,8 @@
 #import "AppDelegate.h"
 #import <WebKit/WebKit.h>
-#import <AVKit/AVKit.h>
-#import <AVFoundation/AVFoundation.h>
 
 @interface AppDelegate () <WKNavigationDelegate, WKUIDelegate>
 @property (strong, nonatomic) WKWebView *webView;
-@property (weak, nonatomic) AVPlayerViewController *currentPlayerVC;
 @end
 
 @implementation AppDelegate
@@ -19,11 +16,7 @@
     self.window.rootViewController = vc;
     [self.window makeKeyAndVisible];
 
-    // Cấu hình Audio Session để phát âm thanh kể cả khi gạt nút im lặng trên iPad/iPhone
-    [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:nil];
-    [[AVAudioSession sharedInstance] setActive:YES error:nil];
-
-    // Cấu hình WKWebView tối ưu cho iOS 10 32-bit
+    // Cấu hình WKWebView tối ưu cho iOS 10 32-bit (Tự chuyển tập mượt, không tràn RAM)
     WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];
     config.allowsInlineMediaPlayback = YES;
     if ([config respondsToSelector:@selector(setRequiresUserActionForMediaPlayback:)]) {
@@ -39,9 +32,8 @@
     self.webView.opaque = NO;
     self.webView.scrollView.bounces = NO;
 
-    // Thêm chữ ký PhimLiteApp vào User-Agent để web nhận diện đang chạy trong app .deb
     if ([self.webView respondsToSelector:@selector(setCustomUserAgent:)]) {
-        self.webView.customUserAgent = @"Mozilla/5.0 (iPad; CPU OS 10_3_3 like Mac OS X) AppleWebKit/603.3.8 (KHTML, like Gecko) Version/10.0 Mobile/14G60 Safari/602.1 PhimLiteApp";
+        self.webView.customUserAgent = @"Mozilla/5.0 (iPad; CPU OS 10_3_3 like Mac OS X) AppleWebKit/603.3.8 (KHTML, like Gecko) Version/10.0 Mobile/14G60 Safari/602.1";
     }
 
     [vc.view addSubview:self.webView];
@@ -54,7 +46,7 @@
         [self.webView.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor]
     ]];
 
-    // Thao tác vuốt phải để quay lại và chạm 3 ngón tay để tải lại trang
+    // Giữ nguyên thao tác vuốt phải để quay lại và chạm 3 ngón tay để tải lại trang
     UISwipeGestureRecognizer *swipeRight = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(handleSwipeRight:)];
     swipeRight.direction = UISwipeGestureRecognizerDirectionRight;
     [self.webView addGestureRecognizer:swipeRight];
@@ -69,68 +61,6 @@
     [self.webView loadRequest:request];
 
     return YES;
-}
-
-// Bắt đường dẫn avplayer://play?url=... từ trang web để mở trình phát gốc AVPlayerViewController
-- (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
-    NSURL *url = navigationAction.request.URL;
-    if ([url.scheme isEqualToString:@"avplayer"]) {
-        [self openNativeAVPlayerFromURL:url];
-        decisionHandler(WKNavigationActionPolicyCancel);
-        return;
-    }
-    decisionHandler(WKNavigationActionPolicyAllow);
-}
-
-// Khởi chạy AVPlayerViewController toàn màn hình
-- (void)openNativeAVPlayerFromURL:(NSURL *)schemeURL {
-    NSURLComponents *components = [NSURLComponents componentsWithURL:schemeURL resolvingAgainstBaseURL:NO];
-    NSString *videoUrlStr = nil;
-    for (NSURLQueryItem *item in components.queryItems) {
-        if ([item.name isEqualToString:@"url"]) {
-            videoUrlStr = item.value;
-            break;
-        }
-    }
-    if (!videoUrlStr || videoUrlStr.length == 0) return;
-
-    NSURL *videoURL = [NSURL URLWithString:videoUrlStr];
-    if (!videoURL) return;
-
-    // Xóa observer cũ nếu đang chuyển tập liên tục
-    [[NSNotificationCenter defaultCenter] removeObserver:self name:AVPlayerItemDidPlayToEndTimeNotification object:nil];
-
-    AVPlayerItem *playerItem = [AVPlayerItem playerItemWithURL:videoURL];
-    AVPlayer *player = [AVPlayer playerWithPlayerItem:playerItem];
-
-    // Lắng nghe khi phát hết tập hiện tại để tự chuyển sang tập tiếp theo
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(playerDidFinishPlaying:)
-                                                 name:AVPlayerItemDidPlayToEndTimeNotification
-                                               object:playerItem];
-
-    // Nếu trình phát AVPlayer đang mở sẵn (do tự chuyển tập), chỉ cần thay luồng video mới vào
-    if (self.currentPlayerVC && self.currentPlayerVC.presentingViewController) {
-        [self.currentPlayerVC.player pause];
-        self.currentPlayerVC.player = player;
-        [player play];
-        return;
-    }
-
-    AVPlayerViewController *playerVC = [[AVPlayerViewController alloc] init];
-    playerVC.player = player;
-    self.currentPlayerVC = playerVC;
-
-    [self.window.rootViewController presentViewController:playerVC animated:YES completion:^{
-        [player play];
-    }];
-}
-
-// Tự động gọi hàm chuyển tập trên giao diện web khi AVPlayer chiếu hết phim
-- (void)playerDidFinishPlaying:(NSNotification *)notification {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self.webView evaluateJavaScript:@"if (typeof autoNextEp !== 'undefined' && autoNextEp) { playEp(curEpIdx + 1); }" completionHandler:nil];
-    });
 }
 
 // Hỗ trợ hiển thị thông báo alert() từ nút Dọn RAM / Xóa lịch sử
