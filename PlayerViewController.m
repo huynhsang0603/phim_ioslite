@@ -77,7 +77,7 @@
     hls.clipsToBounds = YES;
     hls.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
     [self.overlayView addSubview:hls];
-}
+
     CGFloat w = self.view.bounds.size.width;
     CGFloat h = self.view.bounds.size.height;
     UIView *centerBox = [[UIView alloc] initWithFrame:CGRectMake((w - 310)/2, (h - 56)/2, 310, 56)];
