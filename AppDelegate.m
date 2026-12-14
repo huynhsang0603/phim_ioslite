@@ -1,6 +1,6 @@
 #import "AppDelegate.h"
 #import <WebKit/WebKit.h>
-
+#import "PlayerViewController.h"
 @interface AppDelegate () <WKNavigationDelegate, WKUIDelegate>
 @property (strong, nonatomic) WKWebView *webView;
 @end
@@ -33,7 +33,8 @@
     self.webView.scrollView.bounces = NO;
 
     if ([self.webView respondsToSelector:@selector(setCustomUserAgent:)]) {
-        self.webView.customUserAgent = @"Mozilla/5.0 (iPad; CPU OS 10_3_3 like Mac OS X) AppleWebKit/603.3.8 (KHTML, like Gecko) Version/10.0 Mobile/14G60 Safari/602.1";
+        self.webView.customUserAgent = @"Mozilla/5.0 (iPad; CPU OS 10_3_3 like Mac OS X) AppleWebKit/603.3.8 (KHTML, like Gecko) Version/10.0 Mobile/14G60 Safari/602.1 PhimLiteApp";
+
     }
 
     [vc.view addSubview:self.webView];
@@ -85,6 +86,29 @@
 
 - (void)handleReload:(UITapGestureRecognizer *)gesture {
     [self.webView reload];
+}
+- (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
+    NSURL *url = navigationAction.request.URL;
+    if ([url.scheme isEqualToString:@"phimlite"]) {
+        NSString *query = url.query;
+        if ([query hasPrefix:@"data="]) {
+            NSString *encoded = [query substringFromIndex:5];
+            NSString *jsonStr = [encoded stringByRemovingPercentEncoding];
+            NSData *data = [jsonStr dataUsingEncoding:NSUTF8StringEncoding];
+            NSDictionary *dict = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+            if (dict) {
+                PlayerViewController *pvc = [[PlayerViewController alloc] init];
+                pvc.movieTitle = dict[@"movie"] ?: @"Phim";
+                pvc.groupTitle = dict[@"group"] ?: @"";
+                pvc.episodes = dict[@"episodes"] ?: @[];
+                pvc.currentIndex = [dict[@"index"] integerValue];
+                [self.window.rootViewController presentViewController:pvc animated:YES completion:nil];
+            }
+        }
+        decisionHandler(WKNavigationActionPolicyCancel);
+        return;
+    }
+    decisionHandler(WKNavigationActionPolicyAllow);
 }
 
 @end
