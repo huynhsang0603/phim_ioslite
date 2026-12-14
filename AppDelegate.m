@@ -19,9 +19,10 @@
     // Cấu hình WKWebView tối ưu cho iOS 10 32-bit (Tự chuyển tập mượt, không tràn RAM)
     WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];
     config.allowsInlineMediaPlayback = YES;
-    if ([config respondsToSelector:@selector(setRequiresUserActionForMediaPlayback:)]) {
-        config.requiresUserActionForMediaPlayback = NO;
-    }
+    if ([config respondsToSelector:@selector(setMediaTypesRequiringUserActionForPlayback:)]) {
+    config.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
+}
+
 
     // Dùng CGRectZero + Auto Layout để tránh lỗi _objc_msgSend_stret trên kiến trúc 32-bit
     self.webView = [[WKWebView alloc] initWithFrame:CGRectZero configuration:config];
