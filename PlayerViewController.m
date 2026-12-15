@@ -283,11 +283,19 @@ UIGraphicsEndImageContext();
     if (self.timeObserver) { [self.player removeTimeObserver:self.timeObserver]; self.timeObserver = nil; }
     [self.player pause];
     [self.player replaceCurrentItemWithPlayerItem:nil];
-
-    NSURL *url = [NSURL URLWithString:ep[@"url"] ?: @""];
+    NSURL *url = [ NSURL URLWithString: ep[@" url"] ?: @""];
     if (!url) return;
+
+    [[NSNotificationCenter defaultCenter] removeObserver:self name:AVPlayerItemDidPlayToEndTimeNotification object:nil];
+
     AVPlayerItem *item = [AVPlayerItem playerItemWithURL:url];
-    if (@available(iOS 10.0, *)) { item.preferredForwardBufferDuration = 15.0; }
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(playerDidFinishPlaying:)
+                                                 name:AVPlayerItemDidPlayToEndTimeNotification
+                                               object:item];
+
+    if (@ available(iOS 10.0, *)) { item. preferredForwardBufferDuration = 15.0; }
+
     [self.player replaceCurrentItemWithPlayerItem:item];
     [self.player play];
     [self updatePlayIcons:YES];
@@ -305,6 +313,17 @@ UIGraphicsEndImageContext();
     }];
     [self.epGrid reloadData];
 }
+- (void)playerDidFinishPlaying:(NSNotification *)note {
+    NSArray *eps = [self currentEpisodes];
+    if (self.currentIndex + 1 < eps.count) {
+        [self loadEpisodeAtIndex:self.currentIndex + 1];
+    } else {
+        [self updatePlayIcons:NO];
+    }
+}
+
+
+
 - (void)updatePlayIcons:(BOOL)playing {
     UIImage *ico = [self iconWithType:(playing ? 2 : 1) size:56];
     UIImage *pipIco = [self iconWithType:(playing ? 2 : 1) size:38];
@@ -413,4 +432,8 @@ UIGraphicsEndImageContext();
     [self.epToggleBtn setTitle:@"≡ Tập" forState:UIControlStateNormal];
     [self loadEpisodeAtIndex:ip.item];
 }
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
 @end
