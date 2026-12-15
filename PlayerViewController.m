@@ -91,9 +91,7 @@
 
     }
     
-    [self scheduleAutoHideControls];
-}
-
+   
 - (void)dealloc {
     [self.m3u8Task cancel];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
@@ -146,7 +144,12 @@
 // =========================================================================
 // [KHU VỰC 2]: GIAO DIỆN ĐIỀU KHIỂN
 // =========================================================================
-
+- (void)setupControlsUI {
+    self.controlsOverlay = [[UIView alloc] initWithFrame:self.view.bounds];
+    self.controlsOverlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.controlsOverlay.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.25];
+    [self.view addSubview:self.controlsOverlay];
+    
     // 2A. THANH TRÊN CÙNG (TOP BAR)
     self.topBar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 64)];
     self.topBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
