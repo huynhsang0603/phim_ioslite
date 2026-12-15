@@ -34,7 +34,8 @@
     self.playerLayer.videoGravity = AVLayerVideoGravityResizeAspect;
     [self.view.layer addSublayer:self.playerLayer];
     [self setupFullUI];
-    [self setupPiPUI];
+     [self setupDrawerAndPiP];
+
 
      [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(onVideoDidFinish:)
