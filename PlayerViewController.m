@@ -33,7 +33,7 @@
 @property (nonatomic, strong) UIButton *closeBtn;
 @property (nonatomic, strong) UIButton *pipBtn;              // Nút thu nhỏ PiP góc trên
 @property (nonatomic, strong) UILabel *titleLabel;
-@property (nonatomic, strong) UILabel *hlsBadgeLabel;
+
 @property (nonatomic, strong) UIButton *speedBtn;
 
 // --- CỤM 5 NÚT TRÒN GIỮA MÀN HÌNH ---
@@ -274,138 +274,7 @@
     [self.progressSlider addTarget:self action:@selector(sliderTouchUp) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
     [self.bottomBar addSubview:self.progressSlider];
 }
-//// =========================================================================
-// [KHU VỰC 2]: GIAO DIỆN ĐIỀU KHIỂN
-// =========================================================================
-- (void)setupControlsUI {
-    self.controlsOverlay = [[UIView alloc] initWithFrame:self.view.bounds];
-    self.controlsOverlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    self.controlsOverlay.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.25];
-    [self.view addSubview:self.controlsOverlay];
-    
-    // 2A. THANH TRÊN CÙNG (TOP BAR)
-    self.topBar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 64)];
-    self.topBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    [self.controlsOverlay addSubview:self.topBar];
-    
-    // Nút Đóng (X)
-    self.closeBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.closeBtn.frame = CGRectMake(16, 14, 38, 38);
-    self.closeBtn.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.85];
-    self.closeBtn.layer.cornerRadius = 19;
-    self.closeBtn.layer.borderWidth = 1.0;
-    self.closeBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.25].CGColor;
-    [self.closeBtn setTitle:@"✕" forState:UIControlStateNormal];
-    [self.closeBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    self.closeBtn.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightMedium];
-    [self.closeBtn addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
-    [self.topBar addSubview:self.closeBtn];
-    
-    // Nút Thu nhỏ PiP (nằm cạnh nút X)
-    self.pipBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.pipBtn.frame = CGRectMake(62, 14, 38, 38);
-    self.pipBtn.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.85];
-    self.pipBtn.layer.cornerRadius = 19;
-    self.pipBtn.layer.borderWidth = 1.0;
-    self.pipBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.25].CGColor;
-    [self.pipBtn setTitle:@"⧉" forState:UIControlStateNormal];
-    [self.pipBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    self.pipBtn.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightMedium];
-    [self.pipBtn addTarget:self action:@selector(togglePiPMode) forControlEvents:UIControlEventTouchUpInside];
-    [self.topBar addSubview:self.pipBtn];
-    
-    // Nút Tốc độ phát (1.0x)
-    CGFloat rightEdge = self.topBar.bounds.size.width - 16;
-    self.speedBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.speedBtn.frame = CGRectMake(rightEdge - 56, 16, 56, 34);
-    self.speedBtn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
-    self.speedBtn.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.85];
-    self.speedBtn.layer.cornerRadius = 17;
-    self.speedBtn.layer.borderWidth = 1.0;
-    self.speedBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.2].CGColor;
-    [self.speedBtn setTitle:@"1.0x" forState:UIControlStateNormal];
-    [self.speedBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    self.speedBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-    [self.speedBtn addTarget:self action:@selector(speedTapped) forControlEvents:UIControlEventTouchUpInside];
-    [self.topBar addSubview:self.speedBtn];
-    
-    
-    // Tiêu đề phim
-    self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(110, 14, self.hlsBadgeLabel.frame.origin.x - 120, 38)];
-    self.titleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    self.titleLabel.textColor = [UIColor whiteColor];
-    self.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
-    self.titleLabel.text = self.movieTitle ?: @"Đang phát";
-    [self.topBar addSubview:self.titleLabel];
-    
-    // 2B. CỤM 5 NÚT TRÒN GIỮA MÀN HÌNH
-    CGFloat centerW = 360;
-    CGFloat centerH = 76;
-    self.centerControlsView = [[UIView alloc] initWithFrame:CGRectMake((self.view.bounds.size.width - centerW) / 2.0, (self.view.bounds.size.height - centerH) / 2.0, centerW, centerH)];
-    self.centerControlsView.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
-    [self.controlsOverlay addSubview:self.centerControlsView];
-    
-    self.prevEpBtn    = [self createCircleButtonWithFrame:CGRectMake(8, 16, 44, 44)   title:@"⏮"  fontSize:15 action:@selector(prevEpisodeTapped)];
-    self.rewindBtn    = [self createCircleButtonWithFrame:CGRectMake(68, 12, 52, 52)  title:@"↺10" fontSize:14 action:@selector(rewindTapped)];
-    self.playPauseBtn = [self createCircleButtonWithFrame:CGRectMake(144, 4, 68, 68)  title:@"❚❚"  fontSize:24 action:@selector(playPauseTapped)];
-    self.forwardBtn   = [self createCircleButtonWithFrame:CGRectMake(236, 12, 52, 52) title:@"10↻" fontSize:14 action:@selector(forwardTapped)];
-    self.nextEpBtn    = [self createCircleButtonWithFrame:CGRectMake(304, 16, 44, 44) title:@"⏭"  fontSize:15 action:@selector(nextEpisodeTapped)];
-    
-    [self.centerControlsView addSubview:self.prevEpBtn];
-    [self.centerControlsView addSubview:self.rewindBtn];
-    [self.centerControlsView addSubview:self.playPauseBtn];
-    [self.centerControlsView addSubview:self.forwardBtn];
-    [self.centerControlsView addSubview:self.nextEpBtn];
-    
-    // 2C. THANH DƯỚI CÙNG (BOTTOM BAR)
-    CGFloat bottomH = 54;
-    self.bottomBar = [[UIView alloc] initWithFrame:CGRectMake(0, self.view.bounds.size.height - bottomH, self.view.bounds.size.width, bottomH)];
-    self.bottomBar.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
-    self.bottomBar.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.85];
-    [self.controlsOverlay addSubview:self.bottomBar];
-    
-    self.currentTimeLabel = [[UILabel alloc] initWithFrame:CGRectMake(16, 12, 52, 30)];
-    self.currentTimeLabel.text = @"00:00";
-    self.currentTimeLabel.textColor = [UIColor whiteColor];
-    self.currentTimeLabel.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
-    self.currentTimeLabel.textAlignment = NSTextAlignmentCenter;
-    [self.bottomBar addSubview:self.currentTimeLabel];
-    
-    self.toggleDrawerBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.toggleDrawerBtn.frame = CGRectMake(self.bottomBar.bounds.size.width - 88, 10, 72, 34);
-    self.toggleDrawerBtn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
-    self.toggleDrawerBtn.backgroundColor = [UIColor colorWithWhite:0.22 alpha:0.9];
-    self.toggleDrawerBtn.layer.cornerRadius = 17;
-    [self.toggleDrawerBtn setTitle:@"≡ Tập" forState:UIControlStateNormal];
-    [self.toggleDrawerBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    self.toggleDrawerBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-    [self.toggleDrawerBtn addTarget:self action:@selector(toggleDrawerTapped) forControlEvents:UIControlEventTouchUpInside];
-    [self.bottomBar addSubview:self.toggleDrawerBtn];
-    
-    self.durationLabel = [[UILabel alloc] initWithFrame:CGRectMake(self.toggleDrawerBtn.frame.origin.x - 58, 12, 52, 30)];
-    self.durationLabel.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
-    self.durationLabel.text = @"00:00";
-    self.durationLabel.textColor = [UIColor lightGrayColor];
-    self.durationLabel.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
-    self.durationLabel.textAlignment = NSTextAlignmentCenter;
-    [self.bottomBar addSubview:self.durationLabel];
-    
-    CGFloat sliderX = 74;
-    CGFloat sliderW = self.durationLabel.frame.origin.x - sliderX - 6;
-    self.progressSlider = [[UISlider alloc] initWithFrame:CGRectMake(sliderX, 12, sliderW, 30)];
-    self.progressSlider.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    self.progressSlider.minimumTrackTintColor = [UIColor colorWithRed:0.18 green:0.80 blue:0.44 alpha:1.0];
-    self.progressSlider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.3];
-    
-    UIImage *thumbImg = [self circleImageWithSize:CGSizeMake(11, 11) color:[UIColor whiteColor]];
-    [self.progressSlider setThumbImage:thumbImg forState:UIControlStateNormal];
-    [self.progressSlider setThumbImage:thumbImg forState:UIControlStateHighlighted];
-    
-    [self.progressSlider addTarget:self action:@selector(sliderTouchDown) forControlEvents:UIControlEventTouchDown];
-    [self.progressSlider addTarget:self action:@selector(sliderValueChanged) forControlEvents:UIControlEventValueChanged];
-    [self.progressSlider addTarget:self action:@selector(sliderTouchUp) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
-    [self.bottomBar addSubview:self.progressSlider];
-}
+
 //Phần 3A: Dựng bảng chọn Server & Lưới danh sách tập
 // =========================================================================
 // [KHU VỰC 3]: BẢNG CHỌN SERVER & DANH SÁCH TẬP
@@ -915,7 +784,7 @@ static PlayerViewController *sActivePiPPlayer = nil; // Giữ trình phát sốn
     } else {
         self.isSeeking = NO;
     }
-
+}
 // =========================================================================
 // [KHU VỰC 6]: LƯỚI TẬP 7 CỘT VIÊN THUỐC
 // =========================================================================
