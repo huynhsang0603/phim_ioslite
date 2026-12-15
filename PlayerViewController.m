@@ -4,7 +4,6 @@
 
 #define RED_ACCENT [UIColor colorWithRed:0.90 green:0.04 blue:0.08 alpha:1.0]
 
-// Giữ reference tĩnh để PiP hoạt động xuyên suốt như YouTube mà không bị giải phóng RAM gây crash
 static PlayerViewController *activePipPlayerVC = nil;
 
 @interface PlayerViewController () <AVPictureInPictureControllerDelegate, UICollectionViewDataSource, UICollectionViewDelegate>
@@ -14,6 +13,9 @@ static PlayerViewController *activePipPlayerVC = nil;
 @property (nonatomic, strong) AVPictureInPictureController *pipController;
 @property (nonatomic, strong) id timeObserver;
 
+// Nhận dữ liệu động từ loadNewPayload:(NSDictionary *)dict
+@property (nonatomic, copy) NSString *movieTitle;
+@property (nonatomic, strong) NSArray<NSDictionary *> *streams;
 @property (nonatomic, strong) NSArray<NSDictionary *> *currentEpisodes;
 @property (nonatomic, assign) NSInteger currentStreamIndex;
 @property (nonatomic, assign) NSInteger currentEpisodeIndex;
@@ -43,7 +45,6 @@ static PlayerViewController *activePipPlayerVC = nil;
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor blackColor];
     
-    // Nếu đang có 1 cửa sổ PiP cũ chạy ngầm -> Dừng sạch trước khi mở phim mới để chống crash RAM
     if (activePipPlayerVC && activePipPlayerVC != self) {
         [activePipPlayerVC forceStopAndClean];
     }
@@ -51,14 +52,13 @@ static PlayerViewController *activePipPlayerVC = nil;
     [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:nil];
     [[AVAudioSession sharedInstance] setActive:YES error:nil];
     
-    self.currentStreamIndex = MAX(0, self.initialStreamIndex);
-    self.currentEpisodeIndex = MAX(0, self.initialEpisodeIndex);
-    
     [self setupPlayer];
     [self setupUI];
+    [self rebuildStreamTabs];
     [self reloadStreamData];
     [self loadEpisodeAtIndex:self.currentEpisodeIndex];
 }
+
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     CGFloat w = self.view.bounds.size.width;
