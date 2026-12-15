@@ -122,9 +122,7 @@
 
 - (void)setupFullUI {
     self.overlayView = [[UIView alloc] initWithFrame:self.view.bounds];
-    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleOverlay)];
-    tap.cancelsTouchesInView = NO;
-    [self.overlayView addGestureRecognizer:tap];
+    
     [self.view addSubview:self.overlayView];
 
     UIButton *closeBtn = [UIButton buttonWithType:UIButtonTypeCustom];
@@ -455,9 +453,21 @@
 }
 
 
-- (void)toggleOverlay {
-    BOOL isHidden = (self.overlayView.alpha < 0.5);
-    if (isHidden) {
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (self.isPiP) return;
+    UITouch *touch = [touches anyObject];
+    CGPoint pt = [touch locationInView:self.view];
+    
+    // Nếu đang mở bảng chọn tập và chạm ra ngoài bảng -> Đóng bảng
+    if (!self.drawerView.hidden && !CGRectContainsPoint(self.drawerView.frame, pt)) {
+        self.drawerView.hidden = YES;
+        [self.epToggleBtn setTitle:@"≡ Tập" forState:UIControlStateNormal];
+        [self resetHideTimer];
+        return;
+    }
+    
+    // Chạm vào vùng trống trên màn hình -> Ẩn hoặc hiện thanh điều khiển
+    if (self.overlayView.alpha < 0.5) {
         [UIView animateWithDuration:0.2 animations:^{ self.overlayView.alpha = 1.0; }];
         [self resetHideTimer];
     } else {
@@ -467,6 +477,7 @@
         [UIView animateWithDuration:0.2 animations:^{ self.overlayView.alpha = 0.0; }];
     }
 }
+
 
 
 - (NSInteger)collectionView:(UICollectionView *)cv numberOfItemsInSection:(NSInteger)sec { return [self currentEpisodes].count; }
