@@ -539,8 +539,8 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
     
     NSDictionary *serverDict = self.servers[serverIdx];
     NSArray *eps = serverDict[@"server_data"];
-    self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : @;
-    
+        self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray array];
+
     if (self.currentEpisodes.count == 0) {
         [self.episodeCollectionView reloadData];
         return;
@@ -605,12 +605,11 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
         [[NSNotificationCenter defaultCenter] removeObserver:self
                                                         name:AVPlayerItemDidPlayToEndTimeNotification
                                                       object:self.currentItem];
-        if (self.isObservingItem) {
-            @try {
-                [self.currentItem removeObserver:self forKeyPath:@"status" context:PlayerItemStatusContext];
-            } @catch (NSException *exception) {}
+               if (self.isObservingItem) {
+            [self.currentItem removeObserver:self forKeyPath:@"status" context:PlayerItemStatusContext];
             self.isObservingItem = NO;
         }
+
         self.currentItem = nil;
     }
 }
