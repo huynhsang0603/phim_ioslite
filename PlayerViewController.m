@@ -11,9 +11,12 @@
 @property (nonatomic, strong) AVPictureInPictureController *pipController;
 @property (nonatomic, strong) id timeObserver;
 
+@property (nonatomic, copy) NSString *movieTitle;
+@property (nonatomic, strong) NSArray<NSDictionary *> *streams;
 @property (nonatomic, strong) NSArray<NSDictionary *> *currentEpisodes;
 @property (nonatomic, assign) NSInteger currentStreamIndex;
 @property (nonatomic, assign) NSInteger currentEpisodeIndex;
+@property (nonatomic, strong) NSDictionary *pendingPayload;
 
 @property (nonatomic, strong) UIView *overlayView;
 @property (nonatomic, strong) UIView *drawerView;
@@ -39,19 +42,48 @@
     [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:nil];
     [[AVAudioSession sharedInstance] setActive:YES error:nil];
     
-    self.currentStreamIndex = self.initialStreamIndex;
-    self.currentEpisodeIndex = self.initialEpisodeIndex;
-    
     [self setupPlayer];
     [self setupDrawerAndPiP];
-    [self reloadStreamData];
-    [self loadEpisodeAtIndex:self.currentEpisodeIndex];
+    
+    if (self.pendingPayload) {
+        [self loadNewPayload:self.pendingPayload];
+    }
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     self.playerLayer.frame = self.view.bounds;
     self.overlayView.frame = self.view.bounds;
+}
+
+- (void)loadNewPayload:(NSDictionary *)dict {
+    if (!dict) return;
+    self.pendingPayload = dict;
+    if (!self.isViewLoaded) return;
+    
+    self.movieTitle = dict[@"title"] ?: dict[@"name"] ?: dict[@"movie_title"] ?: @"Đang phát";
+    self.streams = dict[@"streams"] ?: dict[@"episodes"] ?: dict[@"servers"] ?: @[];
+    self.currentStreamIndex = [dict[@"stream_index"] ?: dict[@"server_index"] ?: @0 integerValue];
+    self.currentEpisodeIndex = [dict[@"episode_index"] ?: dict[@"ep_index"] ?: @0 integerValue];
+    
+    [self rebuildStreamSegment];
+    [self reloadStreamData];
+    
+    if (self.currentEpisodes.count > 0) {
+        [self loadEpisodeAtIndex:self.currentEpisodeIndex];
+    } else {
+        NSString *directUrl = dict[@"url"] ?: dict[@"link_m3u8"] ?: dict[@"stream_url"];
+        if (directUrl.length > 0) {
+            self.titleLabel.text = self.movieTitle;
+            [self playStreamURLString:directUrl];
+        }
+    }
+}
+
+- (void)expandFromPiP {
+    if (self.pipController.isPictureInPictureActive) {
+        [self.pipController stopPictureInPicture];
+    }
 }
 
 - (void)setupPlayer {
@@ -70,6 +102,7 @@
         [weakSelf updateProgressUI];
     }];
 }
+
 - (void)setupDrawerAndPiP {
     self.overlayView = [[UIView alloc] initWithFrame:self.view.bounds];
     self.overlayView.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.35];
@@ -85,13 +118,13 @@
     [closeBtn addTarget:self action:@selector(closePlayer) forControlEvents:UIControlEventTouchUpInside];
     [self.overlayView addSubview:closeBtn];
     
-    self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(55, 20, w - 260, 36)];
+    self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(55, 20, w - 130, 36)];
     self.titleLabel.textColor = [UIColor whiteColor];
     self.titleLabel.font = [UIFont boldSystemFontOfSize:16];
     [self.overlayView addSubview:self.titleLabel];
     
     self.pipButton = [UIButton buttonWithType:UIButtonTypeSystem];
-    self.pipButton.frame = CGRectMake(w - 195, 22, 46, 32);
+    self.pipButton.frame = CGRectMake(w - 65, 22, 46, 32);
     [self.pipButton setTitle:@"PiP" forState:UIControlStateNormal];
     [self.pipButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     self.pipButton.backgroundColor = RED_ACCENT;
@@ -100,36 +133,10 @@
     [self.pipButton addTarget:self action:@selector(togglePiP) forControlEvents:UIControlEventTouchUpInside];
     [self.overlayView addSubview:self.pipButton];
     
-    UILabel *hlsBadge = [[UILabel alloc] initWithFrame:CGRectMake(w - 140, 22, 125, 32)];
-    hlsBadge.text = @"HLS (bỏ quảng cáo)";
-    hlsBadge.textColor = [UIColor lightGrayColor];
-    hlsBadge.font = [UIFont systemFontOfSize:11];
-    hlsBadge.textAlignment = NSTextAlignmentCenter;
-    hlsBadge.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.9];
-    hlsBadge.layer.cornerRadius = 16;
-    hlsBadge.clipsToBounds = YES;
-    [self.overlayView addSubview:hlsBadge];
-    
     self.drawerView = [[UIView alloc] initWithFrame:CGRectMake(15, 62, w - 30, 275)];
     self.drawerView.backgroundColor = [UIColor colorWithWhite:0.06 alpha:0.96];
     self.drawerView.layer.cornerRadius = 12;
     [self.overlayView addSubview:self.drawerView];
-
-    
-    NSMutableArray *streamTitles = [NSMutableArray array];
-    for (NSDictionary *item in self.streams) {
-        NSString *name = item[@"server_name"] ?: item[@"name"] ?: item[@"title"] ?: @"Luồng phát";
-        [streamTitles addObject:name];
-    }
-    if (streamTitles.count == 0) [streamTitles addObject:@"Mặc định"];
-    
-    self.streamSegment = [[UISegmentedControl alloc] initWithItems:streamTitles];
-    self.streamSegment.frame = CGRectMake(10, 10, self.drawerView.bounds.size.width - 20, 34);
-    self.streamSegment.selectedSegmentIndex = (self.currentStreamIndex < streamTitles.count) ? self.currentStreamIndex : 0;
-    self.streamSegment.tintColor = RED_ACCENT;
-    [self.streamSegment setTitleTextAttributes:@{NSFontAttributeName: [UIFont boldSystemFontOfSize:12]} forState:UIControlStateNormal];
-    [self.streamSegment addTarget:self action:@selector(streamChanged:) forControlEvents:UIControlEventValueChanged];
-    [self.drawerView addSubview:self.streamSegment];
     
     UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
     CGFloat innerW = self.drawerView.bounds.size.width - 20;
@@ -173,12 +180,30 @@
     self.toggleDrawerButton.titleLabel.font = [UIFont boldSystemFontOfSize:14];
     [self.toggleDrawerButton addTarget:self action:@selector(toggleDrawer) forControlEvents:UIControlEventTouchUpInside];
     [self.overlayView addSubview:self.toggleDrawerButton];
-
-        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleScreenTap:)];
-    tap.cancelsTouchesInView = NO; // Không chặn bấm vào các ô Tập và nút điều khiển
+    
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleScreenTap:)];
+    tap.cancelsTouchesInView = NO;
     [self.view addGestureRecognizer:tap];
     [self resetHideTimer];
+}
 
+- (void)rebuildStreamSegment {
+    [self.streamSegment removeFromSuperview];
+    NSMutableArray *streamTitles = [NSMutableArray array];
+    for (NSDictionary *item in self.streams) {
+        NSString *name = item[@"server_name"] ?: item[@"name"] ?: item[@"title"] ?: @"Luồng phát";
+        [streamTitles addObject:name];
+    }
+    if (streamTitles.count == 0) [streamTitles addObject:@"Mặc định"];
+    
+    self.streamSegment = [[UISegmentedControl alloc] initWithItems:streamTitles];
+    self.streamSegment.frame = CGRectMake(10, 10, self.drawerView.bounds.size.width - 20, 34);
+    if (self.currentStreamIndex >= streamTitles.count) self.currentStreamIndex = 0;
+    self.streamSegment.selectedSegmentIndex = self.currentStreamIndex;
+    self.streamSegment.tintColor = RED_ACCENT;
+    [self.streamSegment setTitleTextAttributes:@{NSFontAttributeName: [UIFont boldSystemFontOfSize:12]} forState:UIControlStateNormal];
+    [self.streamSegment addTarget:self action:@selector(streamChanged:) forControlEvents:UIControlEventValueChanged];
+    [self.drawerView addSubview:self.streamSegment];
 }
 
 
@@ -216,12 +241,16 @@
     NSDictionary *ep = self.currentEpisodes[index];
     NSString *urlStr = ep[@"link_m3u8"] ?: ep[@"url"] ?: ep[@"link"];
     NSString *epName = ep[@"name"] ?: [NSString stringWithFormat:@"%ld", (long)(index + 1)];
-    NSString *srvName = self.streams[self.currentStreamIndex][@"server_name"] ?: self.streams[self.currentStreamIndex][@"name"] ?: @"";
+    NSDictionary *curSrv = (self.currentStreamIndex < self.streams.count) ? self.streams[self.currentStreamIndex] : nil;
+    NSString *srvName = curSrv[@"server_name"] ?: curSrv[@"name"] ?: @"";
     
     self.titleLabel.text = [NSString stringWithFormat:@"%@ — Tập %@ (%@)", self.movieTitle ?: @"", epName, srvName];
-    
+    [self playStreamURLString:urlStr];
+    [self.episodeCollectionView reloadData];
+}
+
+- (void)playStreamURLString:(NSString *)urlStr {
     [[NSNotificationCenter defaultCenter] removeObserver:self name:AVPlayerItemDidPlayToEndTimeNotification object:nil];
-    
     NSURL *videoURL = [NSURL URLWithString:urlStr];
     if (!videoURL) return;
     
@@ -232,9 +261,7 @@
                                              selector:@selector(playerDidFinishPlaying:)
                                                  name:AVPlayerItemDidPlayToEndTimeNotification
                                                object:item];
-    
     [self.player play];
-    [self.episodeCollectionView reloadData];
 }
 
 - (void)playerDidFinishPlaying:(NSNotification *)notification {
@@ -244,7 +271,11 @@
     }
 }
 
-- (void)toggleDrawer { self.drawerView.hidden = !self.drawerView.hidden; }
+- (void)toggleDrawer {
+    self.drawerView.hidden = !self.drawerView.hidden;
+    [self resetHideTimer];
+}
+
 - (void)togglePiP {
     if (self.pipController.isPictureInPictureActive) [self.pipController stopPictureInPicture];
     else [self.pipController startPictureInPicture];
@@ -270,8 +301,41 @@
 }
 
 - (void)closePlayer {
+    [self.hideControlsTimer invalidate];
     [self.player pause];
     [self dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)handleScreenTap:(UITapGestureRecognizer *)gesture {
+    CGPoint loc = [gesture locationInView:self.overlayView];
+    if (!self.overlayView.hidden && !self.drawerView.hidden && CGRectContainsPoint(self.drawerView.frame, loc)) {
+        [self resetHideTimer];
+        return;
+    }
+    self.controlsHidden = !self.controlsHidden;
+    [UIView animateWithDuration:0.25 animations:^{
+        self.overlayView.alpha = self.controlsHidden ? 0.0 : 1.0;
+    } completion:^(BOOL finished) {
+        self.overlayView.hidden = self.controlsHidden;
+        if (!self.controlsHidden) [self resetHideTimer];
+        else [self.hideControlsTimer invalidate];
+    }];
+}
+
+- (void)resetHideTimer {
+    [self.hideControlsTimer invalidate];
+    self.hideControlsTimer = [NSTimer scheduledTimerWithTimeInterval:4.0 target:self selector:@selector(autoHideControls) userInfo:nil repeats:NO];
+}
+
+- (void)autoHideControls {
+    if (self.drawerView.hidden && self.player.rate > 0) {
+        self.controlsHidden = YES;
+        [UIView animateWithDuration:0.25 animations:^{
+            self.overlayView.alpha = 0.0;
+        } completion:^(BOOL finished) {
+            self.overlayView.hidden = YES;
+        }];
+    }
 }
 
 - (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
@@ -312,55 +376,9 @@
 }
 
 - (void)dealloc {
+    [self.hideControlsTimer invalidate];
     if (self.timeObserver) [self.player removeTimeObserver:self.timeObserver];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-- (void)handleScreenTap:(UITapGestureRecognizer *)gesture {
-    CGPoint loc = [gesture locationInView:self.overlayView];
-    // Nếu đang chạm vào bảng danh sách tập thì giữ nguyên, không ẩn
-    if (!self.overlayView.hidden && !self.drawerView.hidden && CGRectContainsPoint(self.drawerView.frame, loc)) {
-        [self resetHideTimer];
-        return;
-    }
-    
-    self.controlsHidden = !self.controlsHidden;
-    [UIView animateWithDuration:0.25 animations:^{
-        self.overlayView.alpha = self.controlsHidden ? 0.0 : 1.0;
-    } completion:^(BOOL finished) {
-        self.overlayView.hidden = self.controlsHidden;
-        if (!self.controlsHidden) {
-            [self resetHideTimer];
-        } else {
-            [self.hideControlsTimer invalidate];
-        }
-    }];
-}
-
-- (void)resetHideTimer {
-    [self.hideControlsTimer invalidate];
-    self.hideControlsTimer = [NSTimer scheduledTimerWithTimeInterval:4.0
-                                                              target:self
-                                                            selector:@selector(autoHideControls)
-                                                            userInfo:nil
-                                                             repeats:NO];
-}
-
-- (void)autoHideControls {
-    // Chỉ tự ẩn khi bảng chọn tập đang đóng và video đang phát
-    if (self.drawerView.hidden && self.player.rate > 0) {
-        self.controlsHidden = YES;
-        [UIView animateWithDuration:0.25 animations:^{
-            self.overlayView.alpha = 0.0;
-        } completion:^(BOOL finished) {
-            self.overlayView.hidden = YES;
-        }];
-    }
-}
-
-- (void)dealloc {
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
-}
 @end
-
-
