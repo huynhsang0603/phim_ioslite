@@ -35,6 +35,7 @@
     [self.view.layer addSublayer:self.playerLayer];
     [self setupFullUI];
     [self setupPiPUI];
+
      [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(onVideoDidFinish:)
                                                  name:AVPlayerItemDidPlayToEndTimeNotification
@@ -172,7 +173,8 @@
     [botBox addSubview:self.durTimeLabel];
 
     self.epToggleBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.epToggleBtn.frame = CGRectMake(bw - 90, 4, 82, 30);
+    self.epToggleBtn.frame = CGRectMake(w - 114, 0, 82, 32);
+
     self.epToggleBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
     self.epToggleBtn.layer.cornerRadius = 15;
     [self.epToggleBtn setTitle:@"≡ Tập" forState:UIControlStateNormal];
@@ -186,7 +188,8 @@
 //Phần 3C: Cụm 5 nút điều khiển giữa và Thanh dưới (Dán tiếp vào ngay trong hàm setupUI, trước dấu } cuối cùng)
 
     - (void)setupDrawerAndPiP {
-    CGFloat w = self.view.bounds.size.width;
+    CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+
 
     self.drawerView = [[UIView alloc] initWithFrame:CGRectMake(16, 56, w - 32, h - 108)];
     self.drawerView.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.92];
