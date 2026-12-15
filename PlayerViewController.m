@@ -35,6 +35,11 @@
     [self.view.layer addSublayer:self.playerLayer];
     [self setupFullUI];
     [self setupPiPUI];
+     [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(onVideoDidFinish:)
+                                                 name:AVPlayerItemDidPlayToEndTimeNotification
+                                               object:nil];
+
 }
 
 - (void)viewDidLayoutSubviews {
@@ -109,15 +114,26 @@
     [self.overlayView addGestureRecognizer:tap];
     [self.view addSubview:self.overlayView];
 
-    UIButton *closeBtn = [self makeIconBtn:0 size:32 tag:1 subText:@"✕"];
-    closeBtn.frame = CGRectMake(16, 16, 32, 32);
+          UIButton *closeBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+    closeBtn.frame = CGRectMake(16, 14, 40, 40);
+    closeBtn.layer.cornerRadius = 20;
+    closeBtn.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.65];
+    closeBtn.layer.borderWidth = 1.0;
+    closeBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.22].CGColor;
+    [closeBtn setTitle:@"✕" forState:UIControlStateNormal];
+    [closeBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    closeBtn.titleLabel.font = [UIFont boldSystemFontOfSize:17];
+    closeBtn.tag = 1;
+    [closeBtn addTarget:self action:@selector(onBtnTap:) forControlEvents:UIControlEventTouchUpInside];
     [self.overlayView addSubview:closeBtn];
 
-    self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(58, 16, self.view.bounds.size.width - 80, 32)];
+    self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(66, 14, self.view.bounds.size.width - 82, 40)];
     self.titleLabel.textColor = [UIColor whiteColor];
-    self.titleLabel.font = [UIFont boldSystemFontOfSize:14];
+    self.titleLabel.font = [UIFont boldSystemFontOfSize:15];
     self.titleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [self.overlayView addSubview:self.titleLabel];
+
+
 
     
 
@@ -156,11 +172,11 @@
     [botBox addSubview:self.durTimeLabel];
 
     self.epToggleBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.epToggleBtn.frame = CGRectMake(w - 102, 2, 70, 28);
-    self.epToggleBtn.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.85];
-    self.epToggleBtn.layer.cornerRadius = 6;
+    self.epToggleBtn.frame = CGRectMake(bw - 90, 4, 82, 30);
+    self.epToggleBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
+    self.epToggleBtn.layer.cornerRadius = 15;
     [self.epToggleBtn setTitle:@"≡ Tập" forState:UIControlStateNormal];
-    self.epToggleBtn.titleLabel.font = [UIFont boldSystemFontOfSize:12];
+    self.epToggleBtn.titleLabel.font = [UIFont boldSystemFontOfSize:13];
     self.epToggleBtn.tag = 7;
     self.epToggleBtn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
     [self.epToggleBtn addTarget:self action:@selector(onBtnTap:) forControlEvents:UIControlEventTouchUpInside];
@@ -170,7 +186,8 @@
 //Phần 3C: Cụm 5 nút điều khiển giữa và Thanh dưới (Dán tiếp vào ngay trong hàm setupUI, trước dấu } cuối cùng)
 
     - (void)setupDrawerAndPiP {
-    CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+    CGFloat w = self.view.bounds.size.width;
+
     self.drawerView = [[UIView alloc] initWithFrame:CGRectMake(16, 56, w - 32, h - 108)];
     self.drawerView.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.92];
     self.drawerView.layer.cornerRadius = 10;
@@ -413,5 +430,19 @@
     [self.epToggleBtn setTitle:@"≡ Tập" forState:UIControlStateNormal];
     [self loadEpisodeAtIndex:ip.item];
 }
+- (void)onVideoDidFinish:(NSNotification *)note {
+    if (note.object == self.player.currentItem) {
+        if (self.currentIndex + 1 < [self currentEpisodes].count) {
+            [self loadEpisodeAtIndex:self.currentIndex + 1];
+        } else {
+            [self updatePlayIcons:NO];
+        }
+    }
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
 @end
 
