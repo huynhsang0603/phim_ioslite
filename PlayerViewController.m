@@ -1,973 +1,1006 @@
-//Phần 1: Khai báo biến, khởi tạo dữ liệu & khung phát video
-
 #import "PlayerViewController.h"
 #import <AVFoundation/AVFoundation.h>
+#import <QuartzCore/QuartzCore.h>
 
-@interface PlayerViewController () <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout>
+#define UIColorFromRGB(rgbValue) [UIColor colorWithRed:((float)((rgbValue & 0xFF0000) >> 16))/255.0 \
+                                                 green:((float)((rgbValue & 0xFF00) >> 8))/255.0 \
+                                                  blue:((float)(rgbValue & 0xFF))/255.0 \
+                                                 alpha:1.0]
 
-// --- DỮ LIỆU PHIM & TẬP ---
-@property (nonatomic, assign) NSInteger currentEpisodeIndex;
+static void *PlayerItemStatusContext = &PlayerItemStatusContext;
 
-@property (nonatomic, copy) NSString *currentPlayingURL;
-@property (nonatomic, assign) NSInteger saveTickCounter;
+#pragma mark - Custom Cell Danh sách tập (6 cột viên thuốc)
 
-// --- TRÌNH PHÁT VIDEO & TRẠNG THÁI ---
-@property (nonatomic, strong) AVPlayer *player;
-@property (nonatomic, strong) AVPlayerLayer *playerLayer;
-@property (nonatomic, strong) id timeObserver;
-@property (nonatomic, assign) BOOL isSeeking;
-@property (nonatomic, assign) BOOL controlsVisible;
-@property (nonatomic, assign) BOOL drawerVisible;
-@property (nonatomic, assign) BOOL isPiPMode;          // Trạng thái thu nhỏ PiP
-@property (nonatomic, assign) float currentRate;
-@property (nonatomic, strong) NSURLSessionDataTask *m3u8Task;
-
-// --- KHUNG CHỨA CHÍNH ---
-@property (nonatomic, strong) UIView *playerContainer;
-@property (nonatomic, strong) UIView *controlsOverlay;
-@property (nonatomic, strong) UIActivityIndicatorView *loadingSpinner;
-@property (nonatomic, strong) UIButton *pipExpandBtn;        // Nút phóng to lại khi đang ở chế độ PiP
-
-// --- THANH TRÊN CÙNG (TOP BAR) ---
-@property (nonatomic, strong) UIView *topBar;
-@property (nonatomic, strong) UIButton *closeBtn;
-@property (nonatomic, strong) UIButton *pipBtn;              // Nút thu nhỏ PiP góc trên
+@interface EpisodePillCell : UICollectionViewCell
 @property (nonatomic, strong) UILabel *titleLabel;
+@end
 
-@property (nonatomic, strong) UIButton *speedBtn;
+@implementation EpisodePillCell
 
-// --- CỤM 5 NÚT TRÒN GIỮA MÀN HÌNH ---
-@property (nonatomic, strong) UIView *centerControlsView;
-@property (nonatomic, strong) UIButton *prevEpBtn;
-@property (nonatomic, strong) UIButton *rewindBtn;
-@property (nonatomic, strong) UIButton *playPauseBtn;
-@property (nonatomic, strong) UIButton *forwardBtn;
-@property (nonatomic, strong) UIButton *nextEpBtn;
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.contentView.layer.cornerRadius = frame.size.height / 2.0;
+        self.contentView.layer.masksToBounds = YES;
+        self.contentView.layer.borderWidth = 1.5;
+        
+        _titleLabel = [[UILabel alloc] initWithFrame:self.contentView.bounds];
+        _titleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        _titleLabel.textAlignment = NSTextAlignmentCenter;
+        _titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
+        [self.contentView addSubview:_titleLabel];
+    }
+    return self;
+}
 
-// --- THANH DƯỚI CÙNG (BOTTOM BAR) ---
-@property (nonatomic, strong) UIView *bottomBar;
-@property (nonatomic, strong) UILabel *currentTimeLabel;
-@property (nonatomic, strong) UISlider *progressSlider;
-@property (nonatomic, strong) UILabel *durationLabel;
-@property (nonatomic, strong) UIButton *toggleDrawerBtn;
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.contentView.layer.cornerRadius = self.bounds.size.height / 2.0;
+}
 
-// --- BẢNG CHỌN SERVER & DANH SÁCH TẬP ---
-@property (nonatomic, strong) UIView *drawerView;
-@property (nonatomic, strong) UIScrollView *serverScrollView;
-@property (nonatomic, strong) UICollectionView *episodeCollectionView;
+- (void)configureWithTitle:(NSString *)title isActive:(BOOL)isActive {
+    self.titleLabel.text = title;
+    if (isActive) {
+        self.contentView.backgroundColor = [UIColor colorWithRed:0.28 green:0.04 blue:0.06 alpha:1.0];
+        self.contentView.layer.borderColor = UIColorFromRGB(0xE50914).CGColor;
+        self.titleLabel.textColor = UIColorFromRGB(0xE50914);
+    } else {
+        self.contentView.backgroundColor = UIColorFromRGB(0x252830);
+        self.contentView.layer.borderColor = [UIColor clearColor].CGColor;
+        self.titleLabel.textColor = [UIColor whiteColor];
+    }
+}
 
 @end
 
+#pragma mark - PlayerViewController Interface
+
+@interface PlayerViewController () <UICollectionViewDelegate, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout, UIGestureRecognizerDelegate>
+
+// Player Core
+@property (nonatomic, strong) AVPlayer *player;
+@property (nonatomic, strong) AVPlayerLayer *playerLayer;
+@property (nonatomic, strong) AVPlayerItem *currentItem;
+@property (nonatomic, strong) id timeObserver;
+@property (nonatomic, assign) BOOL isObservingItem;
+
+// Data State
+@property (nonatomic, strong) NSArray<NSDictionary *> *currentEpisodes;
+@property (nonatomic, assign) NSInteger currentEpisodeIndex;
+@property (nonatomic, assign) float playbackRate;
+@property (nonatomic, strong) NSTimer *sleepTimer;
+@property (nonatomic, assign) NSInteger sleepMinutesRemaining;
+
+// Main Views
+@property (nonatomic, strong) UIView *playerContainerView;
+@property (nonatomic, strong) UIActivityIndicatorView *loadingIndicator;
+@property (nonatomic, strong) UIView *controlsOverlayView;
+
+// Top Bar
+@property (nonatomic, strong) UIView *topBarView;
+@property (nonatomic, strong) UIButton *closeButton;
+@property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) UIView *rightPillContainer;
+@property (nonatomic, strong) UIButton *pipButton;
+@property (nonatomic, strong) UIButton *hideControlsButton;
+@property (nonatomic, strong) UIButton *moreOptionsButton;
+@property (nonatomic, strong) UIButton *centerPlayPauseButton;
+
+// Floating Bottom Bar
+@property (nonatomic, strong) UIView *bottomFloatingBar;
+@property (nonatomic, strong) UILabel *currentTimeLabel;
+@property (nonatomic, strong) UISlider *progressSlider;
+@property (nonatomic, strong) UILabel *totalTimeLabel;
+@property (nonatomic, strong) UIButton *episodeToggleButton;
+@property (nonatomic, assign) BOOL isSliderDragging;
+
+// Server & Episode Drawer
+@property (nonatomic, strong) UIView *drawerContainerView;
+@property (nonatomic, strong) UIView *serverPillWrapper;
+@property (nonatomic, strong) UIScrollView *serverScrollView;
+@property (nonatomic, strong) UICollectionView *episodeCollectionView;
+@property (nonatomic, assign) BOOL isDrawerOpen;
+
+// PiP Mode State
+@property (nonatomic, assign) BOOL isPiPActive;
+@property (nonatomic, strong) UIView *pipOverlayControls;
+@property (nonatomic, strong) UIButton *pipExpandButton;
+@property (nonatomic, strong) UIButton *pipCloseButton;
+@property (nonatomic, strong) UIPanGestureRecognizer *pipPanGesture;
+@property (nonatomic, strong) UITapGestureRecognizer *pipTapGesture;
+@property (nonatomic, assign) CGRect originalFullFrame;
+
+@end
 @implementation PlayerViewController
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor blackColor];
-    self.controlsVisible = YES;
-    self.drawerVisible = NO;
-    self.isPiPMode = NO;
-    self.currentRate = 1.0f;
-    
-    // Cho phép phát tiếng ngay cả khi gạt nút im lặng
-    [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:nil];
-    [[AVAudioSession sharedInstance] setActive:YES error:nil];
-    
-        if (self.servers.count > 0) {
-        self.currentServerIndex = MAX(0, MIN(self.currentServerIndex, (NSInteger)self.servers.count - 1));
-    } else {
-        self.currentServerIndex = 0;
-    }
-    self.currentEpisodeIndex = MAX(0, self.currentEpisodeIndex);
+    self.playbackRate = 1.0f;
+    [UIApplication sharedApplication].idleTimerDisabled = YES;
     
     [self setupPlayerView];
     [self setupControlsUI];
     [self setupDrawerUI];
+    [self setupPiPControls];
     [self setupGestures];
     
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(appDidEnterBackground)
+                                                 name:UIApplicationDidEnterBackgroundNotification
+                                               object:nil];
+    
     if (self.servers.count > 0) {
-        [self loadEpisodeAtIndex:self.currentEpisodeIndex];
+        [self reloadServersAndPlayInitial];
     }
-    
-    [self scheduleAutoHideControls];
+}
 
-    }
-    
-   
 - (void)dealloc {
-    [self.m3u8Task cancel];
+    [UIApplication sharedApplication].idleTimerDisabled = NO;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
+    [self removeCurrentItemObservers];
     if (self.timeObserver && self.player) {
         [self.player removeTimeObserver:self.timeObserver];
         self.timeObserver = nil;
     }
+    [self.sleepTimer invalidate];
+    self.sleepTimer = nil;
     [self.player pause];
     self.player = nil;
 }
 
 - (BOOL)prefersStatusBarHidden {
-    return !self.isPiPMode;
+    return !self.isPiPActive;
 }
 
-// =========================================================================
-// [KHU VỰC 1]: KHUNG VIDEO & NÚT PHÓNG TO KHI THU NHỎ PiP
-// =========================================================================
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    return UIInterfaceOrientationMaskLandscape;
+}
+
+- (void)loadNewPayload:(NSDictionary *)dict {
+    if (!dict) return;
+    if (self.isPiPActive) {
+        [self expandFromPiP];
+    }
+    self.movieTitle = dict[@"movieTitle"] ?: dict[@"name"] ?: @"Đang phát";
+    self.servers = dict[@"servers"];
+    self.currentServerIndex = 0;
+    self.currentEpisodeIndex = 0;
+    self.titleLabel.text = self.movieTitle;
+    [self reloadServersAndPlayInitial];
+}
+
+#pragma mark - UI Setup
+
 - (void)setupPlayerView {
-    self.playerContainer = [[UIView alloc] initWithFrame:self.view.bounds];
-    self.playerContainer.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    self.playerContainer.backgroundColor = [UIColor blackColor];
-    self.playerContainer.layer.masksToBounds = YES;
-    [self.view addSubview:self.playerContainer];
+    self.playerContainerView = [[UIView alloc] initWithFrame:self.view.bounds];
+    self.playerContainerView.backgroundColor = [UIColor blackColor];
+    self.playerContainerView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:self.playerContainerView];
     
-    self.playerLayer = [AVPlayerLayer playerLayerWithPlayer:nil];
-    self.playerLayer.frame = self.playerContainer.bounds;
+    self.player = [[AVPlayer alloc] init];
+    self.playerLayer = [AVPlayerLayer playerLayerWithPlayer:self.player];
     self.playerLayer.videoGravity = AVLayerVideoGravityResizeAspect;
-    [self.playerContainer.layer addSublayer:self.playerLayer];
+    self.playerLayer.frame = self.playerContainerView.bounds;
+    [self.playerContainerView.layer addSublayer:self.playerLayer];
     
-    self.loadingSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
-    self.loadingSpinner.center = self.playerContainer.center;
-    self.loadingSpinner.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
-    [self.playerContainer addSubview:self.loadingSpinner];
-    
-    // Nút phóng to lại toàn màn hình (chỉ hiện khi đang thu nhỏ PiP)
-    self.pipExpandBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.pipExpandBtn.frame = CGRectMake(8, 8, 32, 32);
-    self.pipExpandBtn.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.8];
-    self.pipExpandBtn.layer.cornerRadius = 16;
-    [self.pipExpandBtn setTitle:@"⤢" forState:UIControlStateNormal];
-    [self.pipExpandBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    self.pipExpandBtn.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
-    self.pipExpandBtn.hidden = YES;
-    [self.pipExpandBtn addTarget:self action:@selector(togglePiPMode) forControlEvents:UIControlEventTouchUpInside];
-    [self.playerContainer addSubview:self.pipExpandBtn];
-}
-
-//Phần 2: Giao diện Top Bar (có nút PiP), 5 nút giữa & Bottom Bar
-// =========================================================================
-// [KHU VỰC 2]: GIAO DIỆN ĐIỀU KHIỂN
-// =========================================================================
-- (void)setupControlsUI {
-    self.controlsOverlay = [[UIView alloc] initWithFrame:self.view.bounds];
-    self.controlsOverlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    self.controlsOverlay.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.25];
-    [self.view addSubview:self.controlsOverlay];
-    
-    // 2A. THANH TRÊN CÙNG (TOP BAR)
-    self.topBar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 64)];
-    self.topBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    [self.controlsOverlay addSubview:self.topBar];
-    
-    // Nút Đóng (X)
-    self.closeBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.closeBtn.frame = CGRectMake(16, 14, 38, 38);
-    self.closeBtn.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.85];
-    self.closeBtn.layer.cornerRadius = 19;
-    self.closeBtn.layer.borderWidth = 1.0;
-    self.closeBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.25].CGColor;
-    [self.closeBtn setTitle:@"✕" forState:UIControlStateNormal];
-    [self.closeBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    self.closeBtn.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightMedium];
-    [self.closeBtn addTarget:self action:@selector(closeTapped) forControlEvents:UIControlEventTouchUpInside];
-    [self.topBar addSubview:self.closeBtn];
-    
-    // Nút Thu nhỏ PiP (nằm cạnh nút X)
-    self.pipBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.pipBtn.frame = CGRectMake(62, 14, 38, 38);
-    self.pipBtn.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.85];
-    self.pipBtn.layer.cornerRadius = 19;
-    self.pipBtn.layer.borderWidth = 1.0;
-    self.pipBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.25].CGColor;
-    [self.pipBtn setTitle:@"⧉" forState:UIControlStateNormal];
-    [self.pipBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    self.pipBtn.titleLabel.font = [UIFont systemFontOfSize:17 weight:UIFontWeightMedium];
-    [self.pipBtn addTarget:self action:@selector(togglePiPMode) forControlEvents:UIControlEventTouchUpInside];
-    [self.topBar addSubview:self.pipBtn];
-    
-    // Nút Tốc độ phát (1.0x)
-    CGFloat rightEdge = self.topBar.bounds.size.width - 16;
-    self.speedBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.speedBtn.frame = CGRectMake(rightEdge - 56, 16, 56, 34);
-    self.speedBtn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
-    self.speedBtn.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.85];
-    self.speedBtn.layer.cornerRadius = 17;
-    self.speedBtn.layer.borderWidth = 1.0;
-    self.speedBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.2].CGColor;
-    [self.speedBtn setTitle:@"1.0x" forState:UIControlStateNormal];
-    [self.speedBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    self.speedBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-    [self.speedBtn addTarget:self action:@selector(speedTapped) forControlEvents:UIControlEventTouchUpInside];
-    [self.topBar addSubview:self.speedBtn];
-    
-    
-    // Tiêu đề phim (mở rộng sát tới nút 1.0x)
-    self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(110, 14, self.speedBtn.frame.origin.x - 122, 38)];
-    self.titleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    self.titleLabel.textColor = [UIColor whiteColor];
-    self.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
-    self.titleLabel.text = self.movieTitle ?: @"Đang phát";
-    [self.topBar addSubview:self.titleLabel];
-    
-    // 2B. CỤM 5 NÚT TRÒN GIỮA MÀN HÌNH
-    CGFloat centerW = 360;
-    CGFloat centerH = 76;
-    self.centerControlsView = [[UIView alloc] initWithFrame:CGRectMake((self.view.bounds.size.width - centerW) / 2.0, (self.view.bounds.size.height - centerH) / 2.0, centerW, centerH)];
-    self.centerControlsView.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
-    [self.controlsOverlay addSubview:self.centerControlsView];
-    
-    self.prevEpBtn    = [self createCircleButtonWithFrame:CGRectMake(8, 16, 44, 44)   title:@"⏮"  fontSize:15 action:@selector(prevEpisodeTapped)];
-    self.rewindBtn    = [self createCircleButtonWithFrame:CGRectMake(68, 12, 52, 52)  title:@"↺10" fontSize:14 action:@selector(rewindTapped)];
-    self.playPauseBtn = [self createCircleButtonWithFrame:CGRectMake(144, 4, 68, 68)  title:@"❚❚"  fontSize:24 action:@selector(playPauseTapped)];
-    self.forwardBtn   = [self createCircleButtonWithFrame:CGRectMake(236, 12, 52, 52) title:@"10↻" fontSize:14 action:@selector(forwardTapped)];
-    self.nextEpBtn    = [self createCircleButtonWithFrame:CGRectMake(304, 16, 44, 44) title:@"⏭"  fontSize:15 action:@selector(nextEpisodeTapped)];
-    
-    [self.centerControlsView addSubview:self.prevEpBtn];
-    [self.centerControlsView addSubview:self.rewindBtn];
-    [self.centerControlsView addSubview:self.playPauseBtn];
-    [self.centerControlsView addSubview:self.forwardBtn];
-    [self.centerControlsView addSubview:self.nextEpBtn];
-    
-    // 2C. THANH DƯỚI CÙNG (BOTTOM BAR)
-    CGFloat bottomH = 54;
-    self.bottomBar = [[UIView alloc] initWithFrame:CGRectMake(0, self.view.bounds.size.height - bottomH, self.view.bounds.size.width, bottomH)];
-    self.bottomBar.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
-    self.bottomBar.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.85];
-    [self.controlsOverlay addSubview:self.bottomBar];
-    
-    self.currentTimeLabel = [[UILabel alloc] initWithFrame:CGRectMake(16, 12, 52, 30)];
-    self.currentTimeLabel.text = @"00:00";
-    self.currentTimeLabel.textColor = [UIColor whiteColor];
-    self.currentTimeLabel.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
-    self.currentTimeLabel.textAlignment = NSTextAlignmentCenter;
-    [self.bottomBar addSubview:self.currentTimeLabel];
-    
-    self.toggleDrawerBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.toggleDrawerBtn.frame = CGRectMake(self.bottomBar.bounds.size.width - 88, 10, 72, 34);
-    self.toggleDrawerBtn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
-    self.toggleDrawerBtn.backgroundColor = [UIColor colorWithWhite:0.22 alpha:0.9];
-    self.toggleDrawerBtn.layer.cornerRadius = 17;
-    [self.toggleDrawerBtn setTitle:@"≡ Tập" forState:UIControlStateNormal];
-    [self.toggleDrawerBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    self.toggleDrawerBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-    [self.toggleDrawerBtn addTarget:self action:@selector(toggleDrawerTapped) forControlEvents:UIControlEventTouchUpInside];
-    [self.bottomBar addSubview:self.toggleDrawerBtn];
-    
-    self.durationLabel = [[UILabel alloc] initWithFrame:CGRectMake(self.toggleDrawerBtn.frame.origin.x - 58, 12, 52, 30)];
-    self.durationLabel.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
-    self.durationLabel.text = @"00:00";
-    self.durationLabel.textColor = [UIColor lightGrayColor];
-    self.durationLabel.font = [UIFont monospacedDigitSystemFontOfSize:13 weight:UIFontWeightMedium];
-    self.durationLabel.textAlignment = NSTextAlignmentCenter;
-    [self.bottomBar addSubview:self.durationLabel];
-    
-    CGFloat sliderX = 74;
-    CGFloat sliderW = self.durationLabel.frame.origin.x - sliderX - 6;
-    self.progressSlider = [[UISlider alloc] initWithFrame:CGRectMake(sliderX, 12, sliderW, 30)];
-    self.progressSlider.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    self.progressSlider.minimumTrackTintColor = [UIColor colorWithRed:0.18 green:0.80 blue:0.44 alpha:1.0];
-    self.progressSlider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.3];
-    
-    UIImage *thumbImg = [self circleImageWithSize:CGSizeMake(11, 11) color:[UIColor whiteColor]];
-    [self.progressSlider setThumbImage:thumbImg forState:UIControlStateNormal];
-    [self.progressSlider setThumbImage:thumbImg forState:UIControlStateHighlighted];
-    
-    [self.progressSlider addTarget:self action:@selector(sliderTouchDown) forControlEvents:UIControlEventTouchDown];
-    [self.progressSlider addTarget:self action:@selector(sliderValueChanged) forControlEvents:UIControlEventValueChanged];
-    [self.progressSlider addTarget:self action:@selector(sliderTouchUp) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
-    [self.bottomBar addSubview:self.progressSlider];
-}
-
-//Phần 3A: Dựng bảng chọn Server & Lưới danh sách tập
-// =========================================================================
-// [KHU VỰC 3]: BẢNG CHỌN SERVER & DANH SÁCH TẬP
-// =========================================================================
-static PlayerViewController *sActivePiPPlayer = nil; // Giữ trình phát sống trên UIWindow khi chạy PiP
-
-- (void)setupDrawerUI {
-    CGFloat topOffset = 64;
-    CGFloat bottomOffset = 54;
-    CGFloat drawerH = self.view.bounds.size.height - topOffset - bottomOffset;
-    
-    self.drawerView = [[UIView alloc] initWithFrame:CGRectMake(0, topOffset, self.view.bounds.size.width, drawerH)];
-    self.drawerView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    self.drawerView.backgroundColor = [UIColor colorWithRed:0.08 green:0.09 blue:0.10 alpha:0.96];
-    self.drawerView.hidden = YES;
-    [self.view insertSubview:self.drawerView belowSubview:self.bottomBar];
-    
-    UIView *divider = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.drawerView.bounds.size.width, 0.5)];
-    divider.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    divider.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.15];
-    [self.drawerView addSubview:divider];
-    
-    self.serverScrollView = [[UIScrollView alloc] initWithFrame:CGRectMake(16, 10, self.drawerView.bounds.size.width - 32, 38)];
-    self.serverScrollView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-    self.serverScrollView.showsHorizontalScrollIndicator = NO;
-    [self.drawerView addSubview:self.serverScrollView];
-    
-    UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
-    layout.minimumInteritemSpacing = 8;
-    layout.minimumLineSpacing = 10;
-    layout.sectionInset = UIEdgeInsetsMake(8, 16, 16, 16);
-    
-    self.episodeCollectionView = [[UICollectionView alloc] initWithFrame:CGRectMake(0, 56, self.drawerView.bounds.size.width, self.drawerView.bounds.size.height - 56) collectionViewLayout:layout];
-    self.episodeCollectionView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    self.episodeCollectionView.backgroundColor = [UIColor clearColor];
-    self.episodeCollectionView.dataSource = self;
-    self.episodeCollectionView.delegate = self;
-    [self.episodeCollectionView registerClass:[UICollectionViewCell class] forCellWithReuseIdentifier:@"EpCell"];
-    [self.drawerView addSubview:self.episodeCollectionView];
-    
-    [self rebuildServerTabs];
-}
-
-- (void)rebuildServerTabs {
-    for (UIView *sub in self.serverScrollView.subviews) {
-        [sub removeFromSuperview];
-    }
-    
-    CGFloat xOffset = 0;
-    for (NSInteger i = 0; i < self.servers.count; i++) {
-        NSDictionary *srv = self.servers[i];
-        NSString *name = srv[@"server_name"] ?: [NSString stringWithFormat:@"Server %ld", (long)(i + 1)];
-        
-        UIButton *tabBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-        tabBtn.tag = i;
-        [tabBtn setTitle:name forState:UIControlStateNormal];
-        tabBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-        
-        CGSize textSize = [name sizeWithAttributes:@{NSFontAttributeName: tabBtn.titleLabel.font}];
-        CGFloat btnW = MAX(86, textSize.width + 28);
-        tabBtn.frame = CGRectMake(xOffset, 2, btnW, 34);
-        tabBtn.layer.cornerRadius = 8;
-        
-        if (i == self.currentServerIndex) {
-            tabBtn.backgroundColor = [UIColor colorWithWhite:0.28 alpha:1.0];
-            [tabBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-        } else {
-            tabBtn.backgroundColor = [UIColor clearColor];
-            [tabBtn setTitleColor:[UIColor lightGrayColor] forState:UIControlStateNormal];
-        }
-        
-        [tabBtn addTarget:self action:@selector(serverTabTapped:) forControlEvents:UIControlEventTouchUpInside];
-        [self.serverScrollView addSubview:tabBtn];
-        xOffset += btnW + 8;
-    }
-    self.serverScrollView.contentSize = CGSizeMake(xOffset, 38);
-}
-//Phần 3B: Lọc quảng cáo HLS (.m3u8) & Phát video
-// =========================================================================
-// [KHU VỰC 4]: LỌC QUẢNG CÁO HLS (.M3U8) & PHÁT VIDEO
-// =========================================================================
-- (NSArray<NSDictionary *> *)currentServerEpisodes {
-    if (self.currentServerIndex >= 0 && self.currentServerIndex < self.servers.count) {
-        return self.servers[self.currentServerIndex][@"server_data"] ?: @[];
-    }
-    return @[];
-}
-
-- (void)loadEpisodeAtIndex:(NSInteger)index {
-    NSArray *eps = [self currentServerEpisodes];
-    if (index < 0 || index >= eps.count) return;
-    
-    self.currentEpisodeIndex = index;
-    NSDictionary *ep = eps[index];
-    
-    NSString *epName = ep[@"name"] ?: [NSString stringWithFormat:@"Tập %ld", (long)(index + 1)];
-    if (![epName.lowercaseString containsString:@"tập"] && ![epName.lowercaseString containsString:@"full"]) {
-        epName = [NSString stringWithFormat:@"Tập %@", epName];
-    }
-    NSString *srvName = self.servers[self.currentServerIndex][@"server_name"] ?: @"";
-    NSString *baseTitle = self.movieTitle ?: @"Đang phát";
-    self.titleLabel.text = srvName.length > 0 ? [NSString stringWithFormat:@"%@ — %@ (%@)", baseTitle, epName, srvName] : [NSString stringWithFormat:@"%@ — %@", baseTitle, epName];
-    
-    self.prevEpBtn.alpha = (index > 0) ? 1.0 : 0.4;
-    self.nextEpBtn.alpha = (index < eps.count - 1) ? 1.0 : 0.4;
-    
-    [self.episodeCollectionView reloadData];
-    
-    NSString *urlStr = ep[@"link_m3u8"];
-    if (urlStr.length == 0) urlStr = ep[@"link_embed"];
-    if (urlStr.length > 0) {
-        [self playStreamURL:urlStr];
-    }
-}
-
-- (void)playStreamURL:(NSString *)urlString {
-    // Tắt PiP cũ nếu người dùng mở tập/phim mới từ danh sách
-    if (sActivePiPPlayer && sActivePiPPlayer != self) {
-        [sActivePiPPlayer closePiPCompletely];
-    }
-    
-    [self saveCurrentPlaybackProgress];
-    [self.loadingSpinner startAnimating];
-    [self.m3u8Task cancel];
-    
-    self.currentPlayingURL = urlString;
-    self.saveTickCounter = 0;
-    
-    if ([urlString.lowercaseString containsString:@".m3u8"]) {
-        NSURL *url = [NSURL URLWithString:urlString];
-        __weak typeof(self) weakSelf = self;
-        self.m3u8Task = [[NSURLSession sharedSession] dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (error || !data) {
-                    [weakSelf startAVPlayerWithURL:url originalKey:urlString];
-                    return;
-                }
-                NSString *m3u8Content = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
-                NSURL *cleanURL = [weakSelf createAdFreeM3U8FromContent:m3u8Content baseURL:url];
-                [weakSelf startAVPlayerWithURL:(cleanURL ?: url) originalKey:urlString];
-            });
-        }];
-        [self.m3u8Task resume];
-    } else {
-        [self startAVPlayerWithURL:[NSURL URLWithString:urlString] originalKey:urlString];
-    }
-}
-
-- (NSURL *)createAdFreeM3U8FromContent:(NSString *)content baseURL:(NSURL *)baseURL {
-    if (content.length == 0 || [content containsString:@"#EXT-X-STREAM-INF"]) {
-        return nil;
-    }
-    
-    NSArray<NSString *> *lines = [content componentsSeparatedByCharactersInSet:[NSCharacterSet newlineCharacterSet]];
-    NSMutableArray<NSString *> *cleanLines = [NSMutableArray arrayWithCapacity:lines.count];
-    NSURL *folderURL = [baseURL URLByDeletingLastPathComponent];
-    
-    BOOL isAdBlock = NO;
-    for (NSString *rawLine in lines) {
-        NSString *line = [rawLine stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
-        if (line.length == 0) continue;
-        
-        if ([line hasPrefix:@"#EXT-X-DISCONTINUITY"]) {
-            isAdBlock = !isAdBlock;
-            continue;
-        }
-        if (isAdBlock) continue;
-        
-        if (![line hasPrefix:@"#"] && ![line hasPrefix:@"http"]) {
-            NSURL *absURL = [NSURL URLWithString:line relativeToURL:folderURL];
-            if (absURL) line = absURL.absoluteString;
-        }
-        [cleanLines addObject:line];
-    }
-    
-    NSString *finalM3U8 = [cleanLines componentsJoinedByString:@"\n"];
-    NSString *tempPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"clean_stream.m3u8"];
-    BOOL ok = [finalM3U8 writeToFile:tempPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
-    return ok ? [NSURL fileURLWithPath:tempPath] : nil;
-}
-
-- (void)startAVPlayerWithURL:(NSURL *)playURL originalKey:(NSString *)originalKey {
-    [[NSNotificationCenter defaultCenter] removeObserver:self name:AVPlayerItemDidPlayToEndTimeNotification object:nil];
-    if (self.timeObserver && self.player) {
-        [self.player removeTimeObserver:self.timeObserver];
-        self.timeObserver = nil;
-    }
-    
-    AVPlayerItem *item = [AVPlayerItem playerItemWithURL:playURL];
-    if (!self.player) {
-        self.player = [AVPlayer playerWithPlayerItem:item];
-        self.playerLayer.player = self.player;
-    } else {
-        [self.player replaceCurrentItemWithPlayerItem:item];
-    }
-    
-    double savedSeconds = [self savedProgressForURL:originalKey];
-    if (savedSeconds > 5.0) {
-        [self.player seekToTime:CMTimeMakeWithSeconds(savedSeconds, NSEC_PER_SEC)];
-    }
-    
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(playerDidFinishPlaying:)
-                                                 name:AVPlayerItemDidPlayToEndTimeNotification
-                                               object:item];
+    self.loadingIndicator = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
+    self.loadingIndicator.color = UIColorFromRGB(0xE50914);
+    self.loadingIndicator.hidesWhenStopped = YES;
+    [self.playerContainerView addSubview:self.loadingIndicator];
     
     __weak typeof(self) weakSelf = self;
     self.timeObserver = [self.player addPeriodicTimeObserverForInterval:CMTimeMakeWithSeconds(0.5, NSEC_PER_SEC)
-                                                                  queue:dispatch_get_main_queue()
-                                                             usingBlock:^(CMTime time) {
-        [weakSelf updatePlaybackProgress];
+                                                                 queue:dispatch_get_main_queue()
+                                                            usingBlock:^(CMTime time) {
+        [weakSelf updateProgressUI:time];
     }];
-    
-    [self.player play];
-    self.player.rate = self.currentRate;
-    [self.playPauseBtn setTitle:@"❚❚" forState:UIControlStateNormal];
 }
 
-- (void)updatePlaybackProgress {
-    if (!self.player || !self.player.currentItem) return;
-    if (self.player.currentItem.status == AVPlayerItemStatusReadyToPlay) {
-        [self.loadingSpinner stopAnimating];
-    }
-    if (self.isSeeking) return;
+- (void)setupControlsUI {
+    self.controlsOverlayView = [[UIView alloc] initWithFrame:self.view.bounds];
+    self.controlsOverlayView.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.25];
+    self.controlsOverlayView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:self.controlsOverlayView];
     
-    double current = CMTimeGetSeconds(self.player.currentTime);
-    double duration = CMTimeGetSeconds(self.player.currentItem.duration);
+    UIColor *subtleBorder = [UIColor colorWithWhite:1.0 alpha:0.16];
     
-    if (isfinite(current) && current >= 0) {
-        self.currentTimeLabel.text = [self formatTime:current];
-        self.saveTickCounter++;
-        if (self.saveTickCounter >= 10) {
-            self.saveTickCounter = 0;
-            [self saveCurrentPlaybackProgress];
+    // 1. TOP BAR
+    self.topBarView = [[UIView alloc] init];
+    [self.controlsOverlayView addSubview:self.topBarView];
+    
+    // Nút đóng X (38x38pt có viền mảnh)
+    self.closeButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.closeButton.backgroundColor = UIColorFromRGB(0x1E2026);
+    self.closeButton.layer.cornerRadius = 19.0;
+    self.closeButton.layer.borderWidth = 1.0;
+    self.closeButton.layer.borderColor = subtleBorder.CGColor;
+    [self.closeButton addTarget:self action:@selector(handleCloseTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self applyVectorIconType:1 toButton:self.closeButton size:CGSizeMake(38, 38)];
+    [self.topBarView addSubview:self.closeButton];
+    
+    // Tiêu đề phim rút gọn tự động
+    self.titleLabel = [[UILabel alloc] init];
+    self.titleLabel.text = self.movieTitle ?: @"";
+    self.titleLabel.textColor = [UIColor whiteColor];
+    self.titleLabel.font = [UIFont systemFontOfSize:16 weight:UIFontWeightBold];
+    self.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
+    [self.topBarView addSubview:self.titleLabel];
+    
+    // Khung viên thuốc bên phải (cornerRadius = 19, viền mảnh)
+    self.rightPillContainer = [[UIView alloc] init];
+    self.rightPillContainer.backgroundColor = UIColorFromRGB(0x1E2026);
+    self.rightPillContainer.layer.cornerRadius = 19.0;
+    self.rightPillContainer.layer.borderWidth = 1.0;
+    self.rightPillContainer.layer.borderColor = subtleBorder.CGColor;
+    [self.topBarView addSubview:self.rightPillContainer];
+    
+    self.pipButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    [self.pipButton addTarget:self action:@selector(enterPiPMode) forControlEvents:UIControlEventTouchUpInside];
+    [self applyVectorIconType:2 toButton:self.pipButton size:CGSizeMake(42, 38)];
+    
+    self.hideControlsButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    [self.hideControlsButton addTarget:self action:@selector(hideControlsTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self applyVectorIconType:3 toButton:self.hideControlsButton size:CGSizeMake(42, 38)];
+    
+    self.moreOptionsButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    [self.moreOptionsButton addTarget:self action:@selector(showMoreOptionsMenu) forControlEvents:UIControlEventTouchUpInside];
+    [self applyVectorIconType:4 toButton:self.moreOptionsButton size:CGSizeMake(42, 38)];
+    
+    [self.rightPillContainer addSubview:self.pipButton];
+    [self.rightPillContainer addSubview:self.hideControlsButton];
+    [self.rightPillContainer addSubview:self.moreOptionsButton];
+    
+    // 2. FLOATING BOTTOM BAR (cornerRadius = 24, viền mảnh xám nhạt)
+    self.bottomFloatingBar = [[UIView alloc] init];
+    self.bottomFloatingBar.backgroundColor = UIColorFromRGB(0x16181D);
+    self.bottomFloatingBar.layer.cornerRadius = 24.0;
+    self.bottomFloatingBar.layer.borderWidth = 1.0;
+    self.bottomFloatingBar.layer.borderColor = subtleBorder.CGColor;
+    [self.controlsOverlayView addSubview:self.bottomFloatingBar];
+    
+    // Nút Play/Pause gọn ở mép trái thanh dưới cùng (thay cho nút to giữa màn hình)
+    self.centerPlayPauseButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    [self.centerPlayPauseButton setTitle:@"❚❚" forState:UIControlStateNormal];
+    [self.centerPlayPauseButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    self.centerPlayPauseButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBold];
+    [self.centerPlayPauseButton addTarget:self action:@selector(togglePlayPause) forControlEvents:UIControlEventTouchUpInside];
+    [self.bottomFloatingBar addSubview:self.centerPlayPauseButton];
+    
+    self.currentTimeLabel = [[UILabel alloc] init];
+    self.currentTimeLabel.text = @"00:00";
+    self.currentTimeLabel.textColor = [UIColor whiteColor];
+    self.currentTimeLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightMedium];
+    self.currentTimeLabel.textAlignment = NSTextAlignmentCenter;
+    [self.bottomFloatingBar addSubview:self.currentTimeLabel];
+    
+    self.progressSlider = [[UISlider alloc] init];
+    self.progressSlider.minimumTrackTintColor = UIColorFromRGB(0xE50914);
+    self.progressSlider.maximumTrackTintColor = UIColorFromRGB(0x363A45);
+    UIImage *thumbImg = [self createCircularThumbImageWithDiameter:16.0 color:[UIColor whiteColor]];
+    [self.progressSlider setThumbImage:thumbImg forState:UIControlStateNormal];
+    [self.progressSlider setThumbImage:thumbImg forState:UIControlStateHighlighted];
+    [self.progressSlider addTarget:self action:@selector(sliderTouchDown) forControlEvents:UIControlEventTouchDown];
+    [self.progressSlider addTarget:self action:@selector(sliderValueChanged) forControlEvents:UIControlEventValueChanged];
+    [self.progressSlider addTarget:self action:@selector(sliderTouchUp) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel];
+    [self.bottomFloatingBar addSubview:self.progressSlider];
+    
+    self.totalTimeLabel = [[UILabel alloc] init];
+    self.totalTimeLabel.text = @"00:00";
+    self.totalTimeLabel.textColor = [UIColor lightGrayColor];
+    self.totalTimeLabel.font = [UIFont monospacedDigitSystemFontOfSize:12 weight:UIFontWeightMedium];
+    self.totalTimeLabel.textAlignment = NSTextAlignmentCenter;
+    [self.bottomFloatingBar addSubview:self.totalTimeLabel];
+    
+    self.episodeToggleButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.episodeToggleButton.backgroundColor = UIColorFromRGB(0x252830);
+    self.episodeToggleButton.layer.cornerRadius = 16.0;
+    [self.episodeToggleButton setTitle:@"≡ Tập" forState:UIControlStateNormal];
+    [self.episodeToggleButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    self.episodeToggleButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBold];
+    [self.episodeToggleButton addTarget:self action:@selector(toggleDrawer) forControlEvents:UIControlEventTouchUpInside];
+    [self.bottomFloatingBar addSubview:self.episodeToggleButton];
+}
+
+// type: 1 = X, 2 = PiP, 3 = Chevron Down, 4 = Three Dots
+- (void)applyVectorIconType:(NSInteger)type toButton:(UIButton *)btn size:(CGSize)size {
+    CAShapeLayer *shape = [CAShapeLayer layer];
+    shape.strokeColor = [UIColor whiteColor].CGColor;
+    shape.fillColor = [UIColor clearColor].CGColor;
+    shape.lineWidth = 1.6;
+    shape.lineCap = kCALineCapRound;
+    shape.lineJoin = kCALineJoinRound;
+    
+    UIBezierPath *path = [UIBezierPath bezierPath];
+    CGFloat cx = size.width / 2.0;
+    CGFloat cy = size.height / 2.0;
+    
+    if (type == 1) { // Nút X
+        [path moveToPoint:CGPointMake(cx - 5.5, cy - 5.5)];
+        [path addLineToPoint:CGPointMake(cx + 5.5, cy + 5.5)];
+        [path moveToPoint:CGPointMake(cx + 5.5, cy - 5.5)];
+        [path addLineToPoint:CGPointMake(cx - 5.5, cy + 5.5)];
+    } else if (type == 2) { // Icon PiP (khung lớn + ô nhỏ góc dưới phải)
+        [path appendPath:[UIBezierPath bezierPathWithRoundedRect:CGRectMake(cx - 8, cy - 6, 16, 12) cornerRadius:2.0]];
+        UIBezierPath *miniBox = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(cx, cy - 0.5, 6, 4.5) cornerRadius:1.0];
+        [path appendPath:miniBox];
+    } else if (type == 3) { // Mũi tên xuống (⌄)
+        [path moveToPoint:CGPointMake(cx - 5.5, cy - 2.5)];
+        [path addLineToPoint:CGPointMake(cx, cy + 3.0)];
+        [path addLineToPoint:CGPointMake(cx + 5.5, cy - 2.5)];
+    } else if (type == 4) { // Ba chấm ngang (•••)
+        shape.fillColor = [UIColor whiteColor].CGColor;
+        shape.strokeColor = [UIColor clearColor].CGColor;
+        for (NSInteger i = -1; i <= 1; i++) {
+            CGRect dotRect = CGRectMake(cx + (i * 5.5) - 1.5, cy - 1.5, 3.0, 3.0);
+            [path appendPath:[UIBezierPath bezierPathWithOvalInRect:dotRect]];
         }
     }
-    if (isfinite(duration) && duration > 0) {
-        self.durationLabel.text = [self formatTime:duration];
-        self.progressSlider.value = current / duration;
-    }
-}
-
-- (void)playerDidFinishPlaying:(NSNotification *)note {
-    [self clearSavedProgressForURL:self.currentPlayingURL];
-    NSArray *eps = [self currentServerEpisodes];
-    if (self.currentEpisodeIndex + 1 < eps.count) {
-        [self loadEpisodeAtIndex:self.currentEpisodeIndex + 1];
-    } else {
-        [self.playPauseBtn setTitle:@"▶" forState:UIControlStateNormal];
-    }
-}
-
-
-
-// =========================================================================
-// [KHU VỰC 5]: SỰ KIỆN NÚT BẤM & CHẾ ĐỘ PiP NỔI TRÊN TOÀN ỨNG DỤNG
-// =========================================================================
-- (void)setupGestures {
-    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleScreenTap)];
-    tap.cancelsTouchesInView = NO;
-    [self.playerContainer addGestureRecognizer:tap];
     
-    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePiPPan:)];
-    [self.playerContainer addGestureRecognizer:pan];
+    shape.path = path.CGPath;
+    [btn.layer addSublayer:shape];
+}
+
+- (void)setupDrawerUI {
+    self.drawerContainerView = [[UIView alloc] init];
+    self.drawerContainerView.backgroundColor = UIColorFromRGB(0x121419);
+    self.drawerContainerView.layer.cornerRadius = 18.0;
+    self.drawerContainerView.layer.borderWidth = 1.0;
+    self.drawerContainerView.layer.borderColor = UIColorFromRGB(0x262A34).CGColor;
+    self.drawerContainerView.hidden = YES;
+    [self.controlsOverlayView addSubview:self.drawerContainerView];
     
-    // Nút X nhỏ góc phải trên của khung PiP để tắt hẳn PiP khi đang duyệt phim
-    UIButton *pipCloseBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    pipCloseBtn.tag = 999;
-    pipCloseBtn.frame = CGRectMake(240 - 36, 6, 30, 30);
-    pipCloseBtn.backgroundColor = [UIColor colorWithWhite:0.1 alpha:0.8];
-    pipCloseBtn.layer.cornerRadius = 15;
-    [pipCloseBtn setTitle:@"✕" forState:UIControlStateNormal];
-    [pipCloseBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    pipCloseBtn.titleLabel.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
-    pipCloseBtn.hidden = YES;
-    [pipCloseBtn addTarget:self action:@selector(closePiPCompletely) forControlEvents:UIControlEventTouchUpInside];
-    [self.playerContainer addSubview:pipCloseBtn];
-}
-
-- (void)togglePiPMode {
-    UIWindow *mainWindow = [UIApplication sharedApplication].keyWindow;
-    if (!mainWindow) return;
+    self.serverPillWrapper = [[UIView alloc] init];
+    self.serverPillWrapper.backgroundColor = UIColorFromRGB(0x1C1E24);
+    self.serverPillWrapper.layer.cornerRadius = 20.0;
+    [self.drawerContainerView addSubview:self.serverPillWrapper];
     
-    UIButton *pipCloseBtn = (UIButton *)[self.playerContainer viewWithTag:999];
+    self.serverScrollView = [[UIScrollView alloc] init];
+    self.serverScrollView.showsHorizontalScrollIndicator = NO;
+    [self.serverPillWrapper addSubview:self.serverScrollView];
     
-    if (!self.isPiPMode) {
-        // BẬT PiP: Đưa khung video lên UIWindow và đóng màn hình PlayerViewController
-        self.isPiPMode = YES;
-        sActivePiPPlayer = self;
-        
-        if (self.drawerVisible) [self toggleDrawerTapped];
-        self.controlsOverlay.hidden = YES;
-        self.pipExpandBtn.hidden = NO;
-        pipCloseBtn.hidden = NO;
-        
-        [self.playerContainer removeFromSuperview];
-        self.playerContainer.autoresizingMask = UIViewAutoresizingNone;
-        [mainWindow addSubview:self.playerContainer];
-        
-        CGFloat pipW = 240.0;
-        CGFloat pipH = 135.0;
-        CGRect pipFrame = CGRectMake(mainWindow.bounds.size.width - pipW - 16, mainWindow.bounds.size.height - pipH - 24, pipW, pipH);
-        
-        [UIView animateWithDuration:0.25 animations:^{
-            self.playerContainer.frame = pipFrame;
-            self.playerContainer.layer.cornerRadius = 12;
-            self.playerContainer.layer.borderWidth = 1.5;
-            self.playerContainer.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.35].CGColor;
-            self.playerLayer.frame = self.playerContainer.bounds;
-        }];
-        
-        [self dismissViewControllerAnimated:YES completion:nil];
-        
-    } else {
-        // TẮT PiP (Phóng to lại): Mở lại PlayerViewController và đưa khung video về lại
-        self.isPiPMode = NO;
-        self.controlsOverlay.hidden = NO;
-        self.pipExpandBtn.hidden = YES;
-        pipCloseBtn.hidden = YES;
-        
-        UIViewController *topVC = mainWindow.rootViewController;
-        while (topVC.presentedViewController) {
-            topVC = topVC.presentedViewController;
-        }
-        
-        [topVC presentViewController:self animated:YES completion:^{
-            [self.playerContainer removeFromSuperview];
-            self.playerContainer.frame = self.view.bounds;
-            self.playerContainer.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-            self.playerContainer.layer.cornerRadius = 0;
-            self.playerContainer.layer.borderWidth = 0;
-            self.playerLayer.frame = self.playerContainer.bounds;
-            [self.view insertSubview:self.playerContainer atIndex:0];
-            
-            sActivePiPPlayer = nil;
-            [self scheduleAutoHideControls];
-        }];
-    }
-}
-
-- (void)closePiPCompletely {
-    [self saveCurrentPlaybackProgress];
-    [self.player pause];
-    [self.playerContainer removeFromSuperview];
-    self.isPiPMode = NO;
-    if (sActivePiPPlayer == self) {
-        sActivePiPPlayer = nil;
-    }
-}
-
-- (void)handlePiPPan:(UIPanGestureRecognizer *)pan {
-    if (!self.isPiPMode || !self.playerContainer.superview) return;
-    UIView *superV = self.playerContainer.superview;
-    CGPoint translation = [pan translationInView:superV];
-    CGPoint newCenter = CGPointMake(self.playerContainer.center.x + translation.x, self.playerContainer.center.y + translation.y);
+    UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
+    layout.minimumInteritemSpacing = 8.0;
+    layout.minimumLineSpacing = 10.0;
+    layout.sectionInset = UIEdgeInsetsMake(4, 0, 8, 0);
     
-    CGFloat halfW = self.playerContainer.bounds.size.width / 2.0;
-    CGFloat halfH = self.playerContainer.bounds.size.height / 2.0;
-    newCenter.x = MAX(halfW + 8, MIN(superV.bounds.size.width - halfW - 8, newCenter.x));
-    newCenter.y = MAX(halfH + 20, MIN(superV.bounds.size.height - halfH - 8, newCenter.y));
-    
-    self.playerContainer.center = newCenter;
-    [pan setTranslation:CGPointZero inView:superV];
+    self.episodeCollectionView = [[UICollectionView alloc] initWithFrame:CGRectZero collectionViewLayout:layout];
+    self.episodeCollectionView.backgroundColor = [UIColor clearColor];
+    self.episodeCollectionView.delegate = self;
+    self.episodeCollectionView.dataSource = self;
+    [self.episodeCollectionView registerClass:[EpisodePillCell class] forCellWithReuseIdentifier:@"EpisodePillCell"];
+    [self.drawerContainerView addSubview:self.episodeCollectionView];
 }
 
-- (void)handleScreenTap {
-    if (self.isPiPMode) {
-        [self playPauseTapped];
-        return;
-    }
-    if (self.drawerVisible) {
-        [self toggleDrawerTapped];
-        return;
-    }
-    self.controlsVisible = !self.controlsVisible;
-    [UIView animateWithDuration:0.2 animations:^{
-        self.controlsOverlay.alpha = self.controlsVisible ? 1.0 : 0.0;
-    }];
-    if (self.controlsVisible) {
-        [self scheduleAutoHideControls];
-    }
-}
-
-// Phần 4A-2: Sự kiện bấm các nút điều khiển & Thanh trượt tua thời gian
-
-- (void)scheduleAutoHideControls {
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(autoHideControls) object:nil];
-    [self performSelector:@selector(autoHideControls) withObject:nil afterDelay:4.5];
-}
-
-- (void)autoHideControls {
-    if (self.drawerVisible || self.isSeeking || self.player.rate == 0 || self.isPiPMode) return;
-    self.controlsVisible = NO;
-    [UIView animateWithDuration:0.25 animations:^{
-        self.controlsOverlay.alpha = 0.0;
-    }];
-}
-
-- (void)closeTapped {
-    [self saveCurrentPlaybackProgress];
-    [self.player pause];
-    if (sActivePiPPlayer == self) sActivePiPPlayer = nil;
-    [self dismissViewControllerAnimated:YES completion:nil];
-}
-
-- (void)playPauseTapped {
-    if (self.player.rate > 0) {
-        [self saveCurrentPlaybackProgress];
-        [self.player pause];
-        [self.playPauseBtn setTitle:@"▶" forState:UIControlStateNormal];
-    } else {
-        [self.player play];
-        self.player.rate = self.currentRate;
-        [self.playPauseBtn setTitle:@"❚❚" forState:UIControlStateNormal];
-        [self scheduleAutoHideControls];
-    }
-}
-
-- (void)rewindTapped {
-    double current = CMTimeGetSeconds(self.player.currentTime);
-    double target = MAX(0, current - 10.0);
-    [self.player seekToTime:CMTimeMakeWithSeconds(target, NSEC_PER_SEC)];
-    [self scheduleAutoHideControls];
-}
-
-- (void)forwardTapped {
-    double current = CMTimeGetSeconds(self.player.currentTime);
-    double duration = CMTimeGetSeconds(self.player.currentItem.duration);
-    double target = isfinite(duration) ? MIN(duration, current + 10.0) : (current + 10.0);
-    [self.player seekToTime:CMTimeMakeWithSeconds(target, NSEC_PER_SEC)];
-    [self scheduleAutoHideControls];
-}
-
-- (void)prevEpisodeTapped {
-    if (self.currentEpisodeIndex > 0) {
-        [self loadEpisodeAtIndex:self.currentEpisodeIndex - 1];
-    }
-}
-
-- (void)nextEpisodeTapped {
-    NSArray *eps = [self currentServerEpisodes];
-    if (self.currentEpisodeIndex + 1 < eps.count) {
-        [self loadEpisodeAtIndex:self.currentEpisodeIndex + 1];
-    }
-}
-
-- (void)speedTapped {
-    if (self.currentRate == 1.0f) self.currentRate = 1.25f;
-    else if (self.currentRate == 1.25f) self.currentRate = 1.5f;
-    else if (self.currentRate == 1.5f) self.currentRate = 2.0f;
-    else self.currentRate = 1.0f;
-    
-    [self.speedBtn setTitle:[NSString stringWithFormat:@"%.2gx", self.currentRate] forState:UIControlStateNormal];
-    if (self.player.rate > 0) {
-        self.player.rate = self.currentRate;
-    }
-    [self scheduleAutoHideControls];
-}
-
-- (void)toggleDrawerTapped {
-    self.drawerVisible = !self.drawerVisible;
-    self.drawerView.hidden = !self.drawerVisible;
-    self.centerControlsView.hidden = self.drawerVisible;
-    
-    if (self.drawerVisible) {
-        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(autoHideControls) object:nil];
-        self.controlsOverlay.alpha = 1.0;
-        self.controlsVisible = YES;
-        [self.toggleDrawerBtn setTitle:@"✕ Tập" forState:UIControlStateNormal];
-        [self.episodeCollectionView reloadData];
-    } else {
-        [self.toggleDrawerBtn setTitle:@"≡ Tập" forState:UIControlStateNormal];
-        [self scheduleAutoHideControls];
-    }
-}
-
-- (void)serverTabTapped:(UIButton *)sender {
-    if (sender.tag == self.currentServerIndex) return;
-    self.currentServerIndex = sender.tag;
-    [self rebuildServerTabs];
-    
-    NSArray *eps = [self currentServerEpisodes];
-    NSInteger targetEp = MIN(self.currentEpisodeIndex, (NSInteger)eps.count - 1);
-    [self loadEpisodeAtIndex:MAX(0, targetEp)];
-}
-
-- (void)sliderTouchDown {
-    self.isSeeking = YES;
-}
-
-- (void)sliderValueChanged {
-    double duration = CMTimeGetSeconds(self.player.currentItem.duration);
-    if (isfinite(duration) && duration > 0) {
-        self.currentTimeLabel.text = [self formatTime:self.progressSlider.value * duration];
-    }
-}
-
-- (void)sliderTouchUp {
-    double duration = CMTimeGetSeconds(self.player.currentItem.duration);
-    if (isfinite(duration) && duration > 0) {
-        double target = self.progressSlider.value * duration;
-        [self.player seekToTime:CMTimeMakeWithSeconds(target, NSEC_PER_SEC) completionHandler:^(BOOL finished) {
-            self.isSeeking = NO;
-            [self saveCurrentPlaybackProgress];
-            [self scheduleAutoHideControls];
-        }];
-    } else {
-        self.isSeeking = NO;
-    }
-}
-// =========================================================================
-// [KHU VỰC 6]: LƯỚI TẬP 7 CỘT VIÊN THUỐC
-// =========================================================================
-- (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
-    return [self currentServerEpisodes].count;
-}
-
-- (CGSize)collectionView:(UICollectionView *)collectionView layout:(UICollectionViewLayout *)collectionViewLayout sizeForItemAtIndexPath:(NSIndexPath *)indexPath {
-    CGFloat columns = 7.0;
-    CGFloat totalPadding = 16.0 * 2 + 8.0 * (columns - 1);
-    CGFloat itemW = floor((collectionView.bounds.size.width - totalPadding) / columns);
-    return CGSizeMake(MAX(64, itemW), 36);
-}
-
-- (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
-    UICollectionViewCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"EpCell" forIndexPath:indexPath];
-    
-    UILabel *label = (UILabel *)[cell.contentView viewWithTag:101];
-    if (!label) {
-        cell.contentView.layer.cornerRadius = 18;
-        cell.contentView.layer.masksToBounds = YES;
-        
-        label = [[UILabel alloc] initWithFrame:cell.contentView.bounds];
-        label.tag = 101;
-        label.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        label.textAlignment = NSTextAlignmentCenter;
-        label.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-        [cell.contentView addSubview:label];
-    }
-    
-    NSDictionary *ep = [self currentServerEpisodes][indexPath.item];
-    NSString *rawName = ep[@"name"] ?: [NSString stringWithFormat:@"%ld", (long)(indexPath.item + 1)];
-    if (![rawName.lowercaseString containsString:@"tập"] && ![rawName.lowercaseString containsString:@"full"]) {
-        label.text = [NSString stringWithFormat:@"Tập %@", rawName];
-    } else {
-        label.text = rawName;
-    }
-    
-    BOOL isActive = (indexPath.item == self.currentEpisodeIndex);
-    if (isActive) {
-        UIColor *activeGreen = [UIColor colorWithRed:0.18 green:0.80 blue:0.44 alpha:1.0];
-        cell.contentView.backgroundColor = [UIColor colorWithRed:0.10 green:0.25 blue:0.17 alpha:0.9];
-        cell.contentView.layer.borderWidth = 1.5;
-        cell.contentView.layer.borderColor = activeGreen.CGColor;
-        label.textColor = activeGreen;
-    } else {
-        cell.contentView.backgroundColor = [UIColor colorWithWhite:0.22 alpha:0.85];
-        cell.contentView.layer.borderWidth = 0.0;
-        label.textColor = [UIColor whiteColor];
-    }
-    
-    return cell;
-}
-
-- (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
-    [self loadEpisodeAtIndex:indexPath.item];
-}
-
-// =========================================================================
-// [KHU VỰC 7]: LƯU VỊ TRÍ XEM DỞ & HÀM HỖ TRỢ
-// =========================================================================
-- (void)saveCurrentPlaybackProgress {
-    if (self.currentPlayingURL.length == 0 || !self.player || !self.player.currentItem) return;
-    double current = CMTimeGetSeconds(self.player.currentTime);
-    double duration = CMTimeGetSeconds(self.player.currentItem.duration);
-    if (!isfinite(current) || current < 5.0) return;
-    
-    if (isfinite(duration) && duration > 30.0 && (duration - current) < 15.0) {
-        [self clearSavedProgressForURL:self.currentPlayingURL];
-        return;
-    }
-    
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSMutableDictionary *history = [[defaults dictionaryForKey:@"SavedPlaybackProgress"] mutableCopy] ?: [NSMutableDictionary dictionary];
-    NSMutableArray *orderKeys = [[defaults arrayForKey:@"SavedPlaybackOrder"] mutableCopy] ?: [NSMutableArray array];
-    
-    history[self.currentPlayingURL] = @(current);
-    [orderKeys removeObject:self.currentPlayingURL];
-    [orderKeys addObject:self.currentPlayingURL];
-    
-    while (orderKeys.count > 50) {
-        NSString *oldestKey = orderKeys.firstObject;
-        [history removeObjectForKey:oldestKey];
-        [orderKeys removeObjectAtIndex:0];
-    }
-    
-    [defaults setObject:history forKey:@"SavedPlaybackProgress"];
-    [defaults setObject:orderKeys forKey:@"SavedPlaybackOrder"];
-}
-
-- (double)savedProgressForURL:(NSString *)urlString {
-    if (urlString.length == 0) return 0;
-    NSDictionary *history = [[NSUserDefaults standardUserDefaults] dictionaryForKey:@"SavedPlaybackProgress"];
-    return [history[urlString] doubleValue];
-}
-
-- (void)clearSavedProgressForURL:(NSString *)urlString {
-    if (urlString.length == 0) return;
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    NSMutableDictionary *history = [[defaults dictionaryForKey:@"SavedPlaybackProgress"] mutableCopy];
-    NSMutableArray *orderKeys = [[defaults arrayForKey:@"SavedPlaybackOrder"] mutableCopy];
-    if (history && history[urlString]) {
-        [history removeObjectForKey:urlString];
-        [orderKeys removeObject:urlString];
-        [defaults setObject:history forKey:@"SavedPlaybackProgress"];
-        [defaults setObject:orderKeys forKey:@"SavedPlaybackOrder"];
-    }
-}
-
-- (UIButton *)createCircleButtonWithFrame:(CGRect)frame title:(NSString *)title fontSize:(CGFloat)fontSize action:(SEL)action {
+- (UIButton *)createTopIconButtonWithTitle:(NSString *)title action:(SEL)action {
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
-    btn.frame = frame;
-    btn.backgroundColor = [UIColor colorWithWhite:0.12 alpha:0.85];
-    btn.layer.cornerRadius = frame.size.width / 2.0;
-    btn.layer.borderWidth = 1.0;
-    btn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.15].CGColor;
     [btn setTitle:title forState:UIControlStateNormal];
     [btn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    btn.titleLabel.font = [UIFont systemFontOfSize:fontSize weight:UIFontWeightBold];
+    btn.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
     [btn addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return btn;
 }
 
-- (UIImage *)circleImageWithSize:(CGSize)size color:(UIColor *)color {
-    UIGraphicsBeginImageContextWithOptions(size, NO, 0.0);
+- (UIImage *)createCircularThumbImageWithDiameter:(CGFloat)diameter color:(UIColor *)color {
+    CGRect rect = CGRectMake(0, 0, diameter, diameter);
+    UIGraphicsBeginImageContextWithOptions(rect.size, NO, 0.0);
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     CGContextSetFillColorWithColor(ctx, color.CGColor);
-    CGContextFillEllipseInRect(ctx, CGRectMake(0, 0, size.width, size.height));
+    CGContextFillEllipseInRect(ctx, rect);
     UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();
     return img;
 }
 
-- (NSString *)formatTime:(double)seconds {
-    NSInteger totalSeconds = (NSInteger)round(seconds);
-    NSInteger mins = totalSeconds / 60;
-    NSInteger secs = totalSeconds % 60;
-    if (mins >= 60) {
-        NSInteger hours = mins / 60;
-        mins = mins % 60;
-        return [NSString stringWithFormat:@"%02ld:%02ld:%02ld", (long)hours, (long)mins, (long)secs];
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    
+    CGRect bounds = self.view.bounds;
+    self.playerLayer.frame = self.playerContainerView.bounds;
+    self.loadingIndicator.center = CGPointMake(CGRectGetMidX(self.playerContainerView.bounds), CGRectGetMidY(self.playerContainerView.bounds));
+    
+    if (self.isPiPActive) {
+        self.pipOverlayControls.frame = bounds;
+        self.pipCloseButton.frame = CGRectMake(6, 6, 26, 26);
+        self.pipExpandButton.frame = CGRectMake(bounds.size.width - 32, 6, 26, 26);
+        return;
+    }
+    
+    CGFloat w = bounds.size.width;
+    CGFloat h = bounds.size.height;
+    
+    // 1. Top Bar Layout
+    self.topBarView.frame = CGRectMake(16, 12, w - 32, 38);
+    self.closeButton.frame = CGRectMake(0, 0, 38, 38);
+    
+    CGFloat rightPillWidth = 126.0;
+    self.rightPillContainer.frame = CGRectMake(self.topBarView.bounds.size.width - rightPillWidth, 0, rightPillWidth, 38);
+    CGFloat btnW = rightPillWidth / 3.0;
+    self.pipButton.frame = CGRectMake(0, 0, btnW, 38);
+    self.hideControlsButton.frame = CGRectMake(btnW, 0, btnW, 38);
+    self.moreOptionsButton.frame = CGRectMake(btnW * 2, 0, btnW, 38);
+    
+    CGFloat titleX = CGRectGetMaxX(self.closeButton.frame) + 12;
+    CGFloat titleW = CGRectGetMinX(self.rightPillContainer.frame) - titleX - 12;
+    self.titleLabel.frame = CGRectMake(titleX, 0, MAX(40, titleW), 38);
+    
+    // 2. Floating Bottom Bar Layout
+    CGFloat bottomBarH = 48.0;
+    self.bottomFloatingBar.frame = CGRectMake(16, h - bottomBarH - 10, w - 32, bottomBarH);
+    CGFloat barW = self.bottomFloatingBar.bounds.size.width;
+    
+    CGFloat playBtnW = 34.0;
+    self.centerPlayPauseButton.frame = CGRectMake(8, 0, playBtnW, bottomBarH);
+    
+    CGFloat epBtnW = 74.0;
+    CGFloat epBtnH = 32.0;
+    self.episodeToggleButton.frame = CGRectMake(barW - epBtnW - 8, (bottomBarH - epBtnH) / 2.0, epBtnW, epBtnH);
+    
+    CGFloat timeW = 50.0;
+    self.currentTimeLabel.frame = CGRectMake(CGRectGetMaxX(self.centerPlayPauseButton.frame), 0, timeW, bottomBarH);
+    self.totalTimeLabel.frame = CGRectMake(CGRectGetMinX(self.episodeToggleButton.frame) - timeW - 6, 0, timeW, bottomBarH);
+    
+    CGFloat sliderX = CGRectGetMaxX(self.currentTimeLabel.frame) + 4;
+    CGFloat sliderW = CGRectGetMinX(self.totalTimeLabel.frame) - sliderX - 4;
+    self.progressSlider.frame = CGRectMake(sliderX, 0, MAX(40, sliderW), bottomBarH);
+    
+    // 3. Server & Episode Drawer Layout
+    CGFloat drawerTop = CGRectGetMaxY(self.topBarView.frame) + 10;
+    CGFloat drawerBottom = CGRectGetMinY(self.bottomFloatingBar.frame) - 10;
+    CGFloat drawerH = MAX(140, drawerBottom - drawerTop);
+    self.drawerContainerView.frame = CGRectMake(16, drawerTop, w - 32, drawerH);
+    
+    CGFloat dW = self.drawerContainerView.bounds.size.width;
+    self.serverPillWrapper.frame = CGRectMake(14, 12, dW - 28, 40);
+    self.serverScrollView.frame = self.serverPillWrapper.bounds;
+    
+    CGFloat colTop = CGRectGetMaxY(self.serverPillWrapper.frame) + 10;
+    self.episodeCollectionView.frame = CGRectMake(14, colTop, dW - 28, drawerH - colTop - 8);
+    [self.episodeCollectionView.collectionViewLayout invalidateLayout];
+}
+
+- (void)toggleDrawer {
+    self.isDrawerOpen = !self.isDrawerOpen;
+    self.drawerContainerView.hidden = !self.isDrawerOpen;
+    
+    if (self.isDrawerOpen) {
+        self.episodeToggleButton.backgroundColor = UIColorFromRGB(0xE50914);
+        [self.episodeToggleButton setTitle:@"✕ Tập" forState:UIControlStateNormal];
+        [self.episodeCollectionView reloadData];
+    } else {
+        self.episodeToggleButton.backgroundColor = UIColorFromRGB(0x252830);
+        [self.episodeToggleButton setTitle:@"≡ Tập" forState:UIControlStateNormal];
+    }
+}
+
+
+#pragma mark - Server & Episode Management
+
+- (void)reloadServersAndPlayInitial {
+    if (self.servers.count == 0) return;
+    if (self.currentServerIndex >= self.servers.count) {
+        self.currentServerIndex = 0;
+    }
+    [self buildServerTabs];
+    [self selectServerAtIndex:self.currentServerIndex autoPlayEpisodeIndex:self.currentEpisodeIndex];
+}
+
+- (void)buildServerTabs {
+    for (UIView *sub in self.serverScrollView.subviews) {
+        [sub removeFromSuperview];
+    }
+    NSInteger count = self.servers.count;
+    if (count == 0) return;
+    
+    CGFloat totalW = self.serverScrollView.bounds.size.width;
+    if (totalW <= 0) totalW = self.view.bounds.size.width - 60;
+    
+    CGFloat padding = 4.0;
+    CGFloat minTabW = 100.0;
+    CGFloat tabW = (count * minTabW < totalW) ? ((totalW - padding * 2) / count) : minTabW;
+    CGFloat tabH = 32.0;
+    
+    for (NSInteger i = 0; i < count; i++) {
+        NSDictionary *srv = self.servers[i];
+        NSString *srvName = srv[@"server_name"] ?: [NSString stringWithFormat:@"Server %ld", (long)(i + 1)];
+        
+        UIButton *tabBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+        tabBtn.frame = CGRectMake(padding + i * tabW, padding, tabW, tabH);
+        tabBtn.tag = 1000 + i;
+        tabBtn.layer.cornerRadius = tabH / 2.0;
+        [tabBtn setTitle:srvName forState:UIControlStateNormal];
+        tabBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBold];
+        [tabBtn addTarget:self action:@selector(serverTabTapped:) forControlEvents:UIControlEventTouchUpInside];
+        
+        if (i == self.currentServerIndex) {
+            tabBtn.backgroundColor = UIColorFromRGB(0xE50914);
+            [tabBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+        } else {
+            tabBtn.backgroundColor = [UIColor clearColor];
+            [tabBtn setTitleColor:[UIColor lightGrayColor] forState:UIControlStateNormal];
+        }
+        [self.serverScrollView addSubview:tabBtn];
+    }
+    self.serverScrollView.contentSize = CGSizeMake(padding * 2 + count * tabW, 40);
+}
+
+- (void)serverTabTapped:(UIButton *)sender {
+    NSInteger idx = sender.tag - 1000;
+    if (idx == self.currentServerIndex) return;
+    [self saveCurrentPlaybackProgress];
+    [self selectServerAtIndex:idx autoPlayEpisodeIndex:self.currentEpisodeIndex];
+}
+
+- (void)selectServerAtIndex:(NSInteger)serverIdx autoPlayEpisodeIndex:(NSInteger)epIdx {
+    if (serverIdx < 0 || serverIdx >= self.servers.count) return;
+    
+    self.currentServerIndex = serverIdx;
+    [self buildServerTabs];
+    
+    NSDictionary *serverDict = self.servers[serverIdx];
+    NSArray *eps = serverDict[@"server_data"];
+    self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : @;
+    
+    if (self.currentEpisodes.count == 0) {
+        [self.episodeCollectionView reloadData];
+        return;
+    }
+    if (epIdx < 0 || epIdx >= self.currentEpisodes.count) {
+        epIdx = 0;
+    }
+    self.currentEpisodeIndex = epIdx;
+    [self.episodeCollectionView reloadData];
+    [self playEpisodeAtIndex:epIdx];
+}
+#pragma mark - Direct Playback & KVO
+
+- (void)playEpisodeAtIndex:(NSInteger)index {
+    if (index < 0 || index >= self.currentEpisodes.count) return;
+    self.currentEpisodeIndex = index;
+    [self.episodeCollectionView reloadData];
+    
+    NSDictionary *epDict = self.currentEpisodes[index];
+    NSString *epName = epDict[@"name"] ?: [NSString stringWithFormat:@"Tập %ld", (long)(index + 1)];
+    self.titleLabel.text = [NSString stringWithFormat:@"%@ - %@", self.movieTitle ?: @"", epName];
+    
+    NSString *urlStr = epDict[@"link_m3u8"];
+    if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
+        urlStr = epDict[@"link_embed"];
+    }
+    
+    NSURL *streamURL = [NSURL URLWithString:urlStr ?: @""];
+    if (!streamURL) {
+        [self fallbackToNextServer];
+        return;
+    }
+    
+    [self.loadingIndicator startAnimating];
+    [self removeCurrentItemObservers];
+    
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:streamURL options:nil];
+    self.currentItem = [AVPlayerItem playerItemWithAsset:asset];
+    if (@available(iOS 10.0, *)) {
+        self.currentItem.preferredForwardBufferDuration = 15.0;
+    }
+    
+    [self.currentItem addObserver:self
+                       forKeyPath:@"status"
+                          options:NSKeyValueObservingOptionNew
+                          context:PlayerItemStatusContext];
+    self.isObservingItem = YES;
+    
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(playerItemDidFinishPlaying:)
+                                                 name:AVPlayerItemDidPlayToEndTimeNotification
+                                               object:self.currentItem];
+    
+    [self.player replaceCurrentItemWithPlayerItem:self.currentItem];
+    [self.player play];
+    self.player.rate = self.playbackRate;
+    [self.centerPlayPauseButton setTitle:@"❚❚" forState:UIControlStateNormal];
+}
+
+- (void)removeCurrentItemObservers {
+    if (self.currentItem) {
+        [[NSNotificationCenter defaultCenter] removeObserver:self
+                                                        name:AVPlayerItemDidPlayToEndTimeNotification
+                                                      object:self.currentItem];
+        if (self.isObservingItem) {
+            @try {
+                [self.currentItem removeObserver:self forKeyPath:@"status" context:PlayerItemStatusContext];
+            } @catch (NSException *exception) {}
+            self.isObservingItem = NO;
+        }
+        self.currentItem = nil;
+    }
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey,id> *)change
+                       context:(void *)context {
+    if (context == PlayerItemStatusContext) {
+        AVPlayerItemStatus status = [change[NSKeyValueChangeNewKey] integerValue];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (status == AVPlayerItemStatusReadyToPlay) {
+                [self.loadingIndicator stopAnimating];
+                [self restoreSavedPlaybackProgress];
+                [self.player play];
+                self.player.rate = self.playbackRate;
+            } else if (status == AVPlayerItemStatusFailed) {
+                [self.loadingIndicator stopAnimating];
+                [self fallbackToNextServer];
+            }
+        });
+    } else {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+    }
+}
+
+- (void)fallbackToNextServer {
+    if (self.servers.count <= 1) return;
+    NSInteger nextServer = self.currentServerIndex + 1;
+    if (nextServer < self.servers.count) {
+        [self selectServerAtIndex:nextServer autoPlayEpisodeIndex:self.currentEpisodeIndex];
+    }
+}
+
+- (void)playerItemDidFinishPlaying:(NSNotification *)note {
+    [self clearSavedPlaybackProgress];
+    if (self.currentEpisodeIndex + 1 < self.currentEpisodes.count) {
+        [self playEpisodeAtIndex:self.currentEpisodeIndex + 1];
+    } else {
+        [self.centerPlayPauseButton setTitle:@"▶" forState:UIControlStateNormal];
+    }
+}
+
+#pragma mark - Progress Persistence & Slider
+
+- (NSString *)progressStorageKey {
+    NSDictionary *epDict = (self.currentEpisodeIndex < self.currentEpisodes.count) ? self.currentEpisodes[self.currentEpisodeIndex] : nil;
+    NSString *epSlug = epDict[@"slug"] ?: epDict[@"name"] ?: [NSString stringWithFormat:@"%ld", (long)self.currentEpisodeIndex];
+    return [NSString stringWithFormat:@"progress_%@_%@", self.movieTitle ?: @"movie", epSlug];
+}
+
+- (void)saveCurrentPlaybackProgress {
+    if (!self.player || !self.currentItem) return;
+    Float64 currentSec = CMTimeGetSeconds(self.player.currentTime);
+    Float64 durationSec = CMTimeGetSeconds(self.currentItem.duration);
+    if (isfinite(currentSec) && isfinite(durationSec) && durationSec > 10.0 && currentSec > 5.0 && currentSec < durationSec - 15.0) {
+        [[NSUserDefaults standardUserDefaults] setDouble:currentSec forKey:[self progressStorageKey]];
+        [[NSUserDefaults standardUserDefaults] synchronize];
+    }
+}
+
+- (void)restoreSavedPlaybackProgress {
+    double savedSec = [[NSUserDefaults standardUserDefaults] doubleForKey:[self progressStorageKey]];
+    if (savedSec > 5.0 && self.currentItem) {
+        Float64 durationSec = CMTimeGetSeconds(self.currentItem.duration);
+        if (isfinite(durationSec) && savedSec < durationSec - 10.0) {
+            [self.player seekToTime:CMTimeMakeWithSeconds(savedSec, NSEC_PER_SEC) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+        }
+    }
+}
+
+- (void)clearSavedPlaybackProgress {
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:[self progressStorageKey]];
+}
+
+- (void)appDidEnterBackground {
+    [self saveCurrentPlaybackProgress];
+}
+
+- (void)updateProgressUI:(CMTime)time {
+    if (self.isSliderDragging || !self.currentItem) return;
+    Float64 currentSec = CMTimeGetSeconds(time);
+    Float64 durationSec = CMTimeGetSeconds(self.currentItem.duration);
+    if (isfinite(currentSec) && isfinite(durationSec) && durationSec > 0) {
+        self.progressSlider.value = (float)(currentSec / durationSec);
+        self.currentTimeLabel.text = [self formatTimeSeconds:currentSec];
+        self.totalTimeLabel.text = [self formatTimeSeconds:durationSec];
+    }
+}
+
+- (NSString *)formatTimeSeconds:(Float64)seconds {
+    if (!isfinite(seconds) || seconds < 0) return @"00:00";
+    NSInteger total = (NSInteger)seconds;
+    NSInteger hrs = total / 3600;
+    NSInteger mins = (total % 3600) / 60;
+    NSInteger secs = total % 60;
+    if (hrs > 0) {
+        return [NSString stringWithFormat:@"%02ld:%02ld:%02ld", (long)hrs, (long)mins, (long)secs];
     }
     return [NSString stringWithFormat:@"%02ld:%02ld", (long)mins, (long)secs];
 }
 
-- (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-    if (!self.isPiPMode) {
-        self.playerLayer.frame = self.playerContainer.bounds;
+- (void)sliderTouchDown {
+    self.isSliderDragging = YES;
+}
+
+- (void)sliderValueChanged {
+    if (!self.currentItem) return;
+    Float64 durationSec = CMTimeGetSeconds(self.currentItem.duration);
+    if (isfinite(durationSec) && durationSec > 0) {
+        self.currentTimeLabel.text = [self formatTimeSeconds:self.progressSlider.value * durationSec];
     }
 }
 
-// =========================================================================
-// [KHU VỰC 8]: HÀM GIAO TIẾP VỚI MÀN HÌNH CHI TIẾT PHIM (TỪ PlayerViewController.h)
-// =========================================================================
-- (void)loadNewPayload:(NSDictionary *)dict {
-    if (!dict) return;
-    if (dict[@"title"]) self.movieTitle = dict[@"title"];
-    if (dict[@"movieTitle"]) self.movieTitle = dict[@"movieTitle"];
-    if (dict[@"servers"]) self.servers = dict[@"servers"];
-    if (dict[@"serverIndex"]) self.currentServerIndex = [dict[@"serverIndex"] integerValue];
-    if (dict[@"currentServerIndex"]) self.currentServerIndex = [dict[@"currentServerIndex"] integerValue];
-    if (dict[@"episodeIndex"]) self.currentEpisodeIndex = [dict[@"episodeIndex"] integerValue];
-    if (dict[@"currentEpisodeIndex"]) self.currentEpisodeIndex = [dict[@"currentEpisodeIndex"] integerValue];
-    
-    if (self.servers.count > 0) {
-        self.currentServerIndex = MAX(0, MIN(self.currentServerIndex, (NSInteger)self.servers.count - 1));
+- (void)sliderTouchUp {
+    if (!self.currentItem) {
+        self.isSliderDragging = NO;
+        return;
+    }
+    Float64 durationSec = CMTimeGetSeconds(self.currentItem.duration);
+    if (isfinite(durationSec) && durationSec > 0) {
+        CMTime seekTime = CMTimeMakeWithSeconds(self.progressSlider.value * durationSec, NSEC_PER_SEC);
+        __weak typeof(self) weakSelf = self;
+        [self.player seekToTime:seekTime completionHandler:^(BOOL finished) {
+            weakSelf.isSliderDragging = NO;
+        }];
     } else {
-        self.currentServerIndex = 0;
+        self.isSliderDragging = NO;
     }
-    self.currentEpisodeIndex = MAX(0, self.currentEpisodeIndex);
+}
+#pragma mark - Controls & Drawer Actions
+
+- (void)togglePlayPause {
+    if (self.player.rate > 0.0) {
+        [self.player pause];
+        [self saveCurrentPlaybackProgress];
+        [self.centerPlayPauseButton setTitle:@"▶" forState:UIControlStateNormal];
+    } else {
+        [self.player play];
+        self.player.rate = self.playbackRate;
+        [self.centerPlayPauseButton setTitle:@"❚❚" forState:UIControlStateNormal];
+    }
+}
+
+- (void)hideControlsTapped {
+    self.controlsOverlayView.hidden = YES;
+}
+
+
+
+- (void)handleCloseTapped {
+    [self saveCurrentPlaybackProgress];
+    [self.sleepTimer invalidate];
+    [self removeCurrentItemObservers];
+    [self.player pause];
     
-    [self rebuildServerTabs];
-    if (self.servers.count > 0) {
-        [self loadEpisodeAtIndex:self.currentEpisodeIndex];
+    if (self.isPiPActive) {
+        [self.view removeFromSuperview];
+        [self removeFromParentViewController];
+    } else if (self.presentingViewController) {
+        [self dismissViewControllerAnimated:YES completion:nil];
+    } else {
+        [self.view removeFromSuperview];
+        [self removeFromParentViewController];
     }
+}
+
+#pragma mark - More Options (Playback Speed & Sleep Timer)
+
+- (void)showMoreOptionsMenu {
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Tùy chọn phát"
+                                                                   message:nil
+                                                            preferredStyle:UIAlertControllerStyleActionSheet];
+    
+    NSArray *rates = @[@0.75, @1.0, @1.25, @1.5, @2.0];
+    for (NSNumber *r in rates) {
+        float val = [r floatValue];
+        NSString *prefix = (fabsf(self.playbackRate - val) < 0.01f) ? @"✓ " : @"";
+        NSString *title = [NSString stringWithFormat:@"%@Tốc độ %.2gx", prefix, val];
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+            self.playbackRate = val;
+            if (self.player.rate > 0.0) {
+                self.player.rate = val;
+            }
+        }]];
+    }
+    
+    NSArray *timerOptions = @[@15, @30, @60];
+    for (NSNumber *mins in timerOptions) {
+        NSInteger m = [mins integerValue];
+        NSString *title = [NSString stringWithFormat:@"Hẹn giờ tắt: %ld phút", (long)m];
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
+            [self startSleepTimerWithMinutes:m];
+        }]];
+    }
+    
+    if (self.sleepTimer) {
+        NSString *cancelTitle = [NSString stringWithFormat:@"Hủy hẹn giờ (còn %ld phút)", (long)self.sleepMinutesRemaining];
+        [sheet addAction:[UIAlertAction actionWithTitle:cancelTitle style:UIAlertActionStyleDestructive handler:^(UIAlertAction * _Nonnull action) {
+            [self.sleepTimer invalidate];
+            self.sleepTimer = nil;
+            self.sleepMinutesRemaining = 0;
+        }]];
+    }
+    
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Đóng" style:UIAlertActionStyleCancel handler:nil]];
+    
+    UIPopoverPresentationController *popover = sheet.popoverPresentationController;
+    if (popover) {
+        popover.sourceView = self.moreOptionsButton;
+        popover.sourceRect = self.moreOptionsButton.bounds;
+        popover.permittedArrowDirections = UIPopoverArrowDirectionUp;
+    }
+    
+    [self presentViewController:sheet animated:YES completion:nil];
+}
+
+- (void)startSleepTimerWithMinutes:(NSInteger)minutes {
+    [self.sleepTimer invalidate];
+    self.sleepMinutesRemaining = minutes;
+    self.sleepTimer = [NSTimer scheduledTimerWithTimeInterval:60.0
+                                                      target:self
+                                                    selector:@selector(handleSleepTimerTick)
+                                                    userInfo:nil
+                                                     repeats:YES];
+}
+
+- (void)handleSleepTimerTick {
+    self.sleepMinutesRemaining -= 1;
+    if (self.sleepMinutesRemaining <= 0) {
+        [self.sleepTimer invalidate];
+        self.sleepTimer = nil;
+        [self.player pause];
+        [self saveCurrentPlaybackProgress];
+        [self.centerPlayPauseButton setTitle:@"▶" forState:UIControlStateNormal];
+    }
+}
+#pragma mark - Floating PiP on UIWindow
+
+- (void)setupPiPControls {
+    self.pipOverlayControls = [[UIView alloc] initWithFrame:self.view.bounds];
+    self.pipOverlayControls.backgroundColor = [UIColor clearColor];
+    self.pipOverlayControls.hidden = YES;
+    [self.view addSubview:self.pipOverlayControls];
+    
+    self.pipCloseButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.pipCloseButton.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.75];
+    self.pipCloseButton.layer.cornerRadius = 13.0;
+    [self.pipCloseButton setTitle:@"✕" forState:UIControlStateNormal];
+    [self.pipCloseButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    self.pipCloseButton.titleLabel.font = [UIFont systemFontOfSize:12 weight:UIFontWeightBold];
+    [self.pipCloseButton addTarget:self action:@selector(handleCloseTapped) forControlEvents:UIControlEventTouchUpInside];
+    [self.pipOverlayControls addSubview:self.pipCloseButton];
+    
+    self.pipExpandButton = [UIButton buttonWithType:UIButtonTypeCustom];
+    self.pipExpandButton.backgroundColor = UIColorFromRGB(0xE50914);
+    self.pipExpandButton.layer.cornerRadius = 13.0;
+    [self.pipExpandButton setTitle:@"⤢" forState:UIControlStateNormal];
+    [self.pipExpandButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    self.pipExpandButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBold];
+    [self.pipExpandButton addTarget:self action:@selector(expandFromPiP) forControlEvents:UIControlEventTouchUpInside];
+    [self.pipOverlayControls addSubview:self.pipExpandButton];
+}
+
+- (void)setupGestures {
+    UITapGestureRecognizer *mainTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleMainScreenTap)];
+    mainTap.delegate = self;
+    [self.playerContainerView addGestureRecognizer:mainTap];
+    
+    self.pipTapGesture = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(togglePlayPause)];
+    self.pipTapGesture.enabled = NO;
+    [self.pipOverlayControls addGestureRecognizer:self.pipTapGesture];
+    
+    self.pipPanGesture = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePiPPan:)];
+    self.pipPanGesture.enabled = NO;
+    [self.view addGestureRecognizer:self.pipPanGesture];
+}
+
+- (void)handleMainScreenTap {
+    if (self.isPiPActive) return;
+    self.controlsOverlayView.hidden = !self.controlsOverlayView.hidden;
+}
+
+- (void)enterPiPMode {
+    if (self.isPiPActive) return;
+    UIWindow *keyWindow = [UIApplication sharedApplication].keyWindow;
+    if (!keyWindow) return;
+    
+    self.isPiPActive = YES;
+    self.originalFullFrame = keyWindow.bounds;
+    
+    if (self.presentingViewController) {
+        [self dismissViewControllerAnimated:NO completion:^{
+            [keyWindow addSubview:self.view];
+            [self applyPiPWindowFrameOnWindow:keyWindow];
+        }];
+    } else {
+        [keyWindow addSubview:self.view];
+        [self applyPiPWindowFrameOnWindow:keyWindow];
+    }
+}
+
+- (void)applyPiPWindowFrameOnWindow:(UIWindow *)window {
+    CGFloat pipW = 192.0;
+    CGFloat pipH = 108.0;
+    CGRect targetFrame = CGRectMake(window.bounds.size.width - pipW - 14,
+                                    window.bounds.size.height - pipH - 64,
+                                    pipW,
+                                    pipH);
+    
+    self.controlsOverlayView.hidden = YES;
+    self.pipOverlayControls.hidden = NO;
+    self.pipTapGesture.enabled = YES;
+    self.pipPanGesture.enabled = YES;
+    
+    self.view.layer.cornerRadius = 12.0;
+    self.view.layer.masksToBounds = YES;
+    self.view.layer.borderWidth = 1.5;
+    self.view.layer.borderColor = UIColorFromRGB(0xE50914).CGColor;
+    
+    [UIView animateWithDuration:0.25 animations:^{
+        self.view.frame = targetFrame;
+        [self.view layoutIfNeeded];
+    }];
 }
 
 - (void)expandFromPiP {
-    if (self.isPiPMode) {
-        [self togglePiPMode];
-    }
+    if (!self.isPiPActive) return;
+    UIWindow *keyWindow = [UIApplication sharedApplication].keyWindow;
+    if (!keyWindow) return;
+    
+    self.isPiPActive = NO;
+    self.pipOverlayControls.hidden = YES;
+    self.pipTapGesture.enabled = NO;
+    self.pipPanGesture.enabled = NO;
+    self.controlsOverlayView.hidden = NO;
+    
+    self.view.layer.cornerRadius = 0.0;
+    self.view.layer.borderWidth = 0.0;
+    
+    [UIView animateWithDuration:0.25 animations:^{
+        self.view.frame = keyWindow.bounds;
+        [self.view layoutIfNeeded];
+    }];
+}
+
+- (void)handlePiPPan:(UIPanGestureRecognizer *)pan {
+    if (!self.isPiPActive || !self.view.superview) return;
+    CGPoint translation = [pan translationInView:self.view.superview];
+    CGPoint newCenter = CGPointMake(self.view.center.x + translation.x, self.view.center.y + translation.y);
+    
+    CGFloat halfW = self.view.bounds.size.width / 2.0;
+    CGFloat halfH = self.view.bounds.size.height / 2.0;
+    CGSize parentSize = self.view.superview.bounds.size;
+    
+    newCenter.x = MAX(halfW + 8, MIN(parentSize.width - halfW - 8, newCenter.x));
+    newCenter.y = MAX(halfH + 20, MIN(parentSize.height - halfH - 20, newCenter.y));
+    
+    self.view.center = newCenter;
+    [pan setTranslation:CGPointZero inView:self.view.superview];
+}
+
+#pragma mark - UICollectionView DataSource & Layout (6 Cột)
+
+- (NSInteger)collectionView:(UICollectionView *)collectionView numberOfItemsInSection:(NSInteger)section {
+    return self.currentEpisodes.count;
+}
+
+- (UICollectionViewCell *)collectionView:(UICollectionView *)collectionView cellForItemAtIndexPath:(NSIndexPath *)indexPath {
+    EpisodePillCell *cell = [collectionView dequeueReusableCellWithReuseIdentifier:@"EpisodePillCell" forIndexPath:indexPath];
+    NSDictionary *ep = self.currentEpisodes[indexPath.item];
+    NSString *rawName = ep[@"name"] ?: [NSString stringWithFormat:@"%ld", (long)(indexPath.item + 1)];
+    NSString *displayTitle = [rawName hasPrefix:@"Tập"] ? rawName : [NSString stringWithFormat:@"Tập %@", rawName];
+    
+    [cell configureWithTitle:displayTitle isActive:(indexPath.item == self.currentEpisodeIndex)];
+    return cell;
+}
+
+- (CGSize)collectionView:(UICollectionView *)collectionView layout:(UICollectionViewLayout *)collectionViewLayout sizeForItemAtIndexPath:(NSIndexPath *)indexPath {
+    CGFloat totalW = collectionView.bounds.size.width;
+    CGFloat spacing = 8.0;
+    CGFloat columns = 6.0;
+    CGFloat itemW = floorf((totalW - spacing * (columns - 1)) / columns);
+    return CGSizeMake(MAX(40.0, itemW), 34.0);
+}
+
+- (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
+    if (indexPath.item == self.currentEpisodeIndex) return;
+    [self saveCurrentPlaybackProgress];
+    [self playEpisodeAtIndex:indexPath.item];
 }
 
 @end
-
