@@ -394,11 +394,12 @@
     lbl.textColor = [UIColor whiteColor];
     lbl.layer.cornerRadius = 15;
     lbl.clipsToBounds = YES;
-    if (ip.item == self.currentIndex) {
-        lbl.backgroundColor = [UIColor colorWithRed:0.15 green:0.35 blue:0.30 alpha:0.9];
+        if (ip.item == self.currentIndex) {
+        lbl.backgroundColor = [UIColor colorWithRed:0.35 green:0.08 blue:0.10 alpha:0.9];
         lbl.layer.borderWidth = 1.5;
-        lbl.layer.borderColor = [UIColor colorWithRed:0.25 green:0.85 blue:0.75 alpha:1.0].CGColor;
+        lbl.layer.borderColor = [UIColor colorWithRed:0.90 green:0.04 blue:0.08 alpha:1.0].CGColor;
     } else {
+
         lbl.backgroundColor = [UIColor colorWithWhite:0.22 alpha:0.85];
         lbl.layer.borderWidth = 0;
     }
