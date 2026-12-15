@@ -149,7 +149,8 @@
     [botBox addSubview:self.curTimeLabel];
 
     self.slider = [[UISlider alloc] initWithFrame:CGRectMake(48, 1, w - 208, 30)];
-    self.slider.minimumTrackTintColor = [UIColor colorWithRed:0.25 green:0.85 blue:0.75 alpha:1.0];
+    self.slider.minimumTrackTintColor = [UIColor colorWithRed:0.90 green:0.04 blue:0.08 alpha:1.0];
+
     self.slider.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [self.slider addTarget:self action:@selector(sliderChanged:) forControlEvents:UIControlEventValueChanged];
     [self.slider addTarget:self action:@selector(sliderTouchDown) forControlEvents:UIControlEventTouchDown];
