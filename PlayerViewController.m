@@ -162,10 +162,20 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
     if (self.isPiPActive) {
         [self expandFromPiP];
     }
-    self.movieTitle = dict[@"movieTitle"] ?: dict[@"name"] ?: @"Đang phát";
-    self.servers = dict[@"servers"];
+    self.movieTitle = dict[@"movie"] ?: dict[@"movieTitle"] ?: @"Phim";
+    self.servers = dict[@"servers"] ?: [NSArray array];
+    self.currentEpisodeIndex = [dict[@"index"] integerValue];
     self.currentServerIndex = 0;
-    self.currentEpisodeIndex = 0;
+    
+    NSString *curTitle = dict[@"curTitle"] ?: @"";
+    for (NSInteger i = 0; i < self.servers.count; i++) {
+        NSString *t = self.servers[i][@"title"] ?: self.servers[i][@"server_name"] ?: @"";
+        if (curTitle.length > 0 && [t isEqualToString:curTitle]) {
+            self.currentServerIndex = i;
+            break;
+        }
+    }
+    
     self.titleLabel.text = self.movieTitle;
     [self reloadServersAndPlayInitial];
 }
@@ -502,7 +512,8 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
     
     for (NSInteger i = 0; i < count; i++) {
         NSDictionary *srv = self.servers[i];
-        NSString *srvName = srv[@"server_name"] ?: [NSString stringWithFormat:@"Server %ld", (long)(i + 1)];
+      NSString *srvName = srv[@"title"] ?: srv[@"server_name"] ?: [NSString stringWithFormat:@"Server %ld", (long)(i + 1)];
+
         
         UIButton *tabBtn = [UIButton buttonWithType:UIButtonTypeCustom];
         tabBtn.frame = CGRectMake(padding + i * tabW, padding, tabW, tabH);
@@ -538,8 +549,9 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
     [self buildServerTabs];
     
     NSDictionary *serverDict = self.servers[serverIdx];
-    NSArray *eps = serverDict[@"server_data"];
-        self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray array];
+   NSArray *eps = serverDict[@"episodes"] ?: serverDict[@"server_data"];
+self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray array];
+
 
     if (self.currentEpisodes.count == 0) {
         [self.episodeCollectionView reloadData];
@@ -563,11 +575,14 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
     NSString *epName = epDict[@"name"] ?: [NSString stringWithFormat:@"Tập %ld", (long)(index + 1)];
     self.titleLabel.text = [NSString stringWithFormat:@"%@ - %@", self.movieTitle ?: @"", epName];
     
-    NSString *urlStr = epDict[@"link_m3u8"];
-    if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
-        urlStr = epDict[@"link_embed"];
-    }
-    
+   NSString *urlStr = epDict[@"url"];
+if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
+    urlStr = epDict[@"link_m3u8"];
+}
+if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
+    urlStr = epDict[@"link_embed"];
+}
+
     NSURL *streamURL = [NSURL URLWithString:urlStr ?: @""];
     if (!streamURL) {
         [self fallbackToNextServer];
