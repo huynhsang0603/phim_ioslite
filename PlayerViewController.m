@@ -21,7 +21,6 @@
 @property (nonatomic, strong) id timeObserver;
 @property (nonatomic, assign) BOOL isSeeking;
 @property (nonatomic, assign) BOOL isPiP;
-@property (nonatomic, strong) NSTimer *hideTimer; 
 @end
 
 @implementation PlayerViewController
@@ -34,31 +33,15 @@
     self.playerLayer = [AVPlayerLayer playerLayerWithPlayer:self.player];
     self.playerLayer.videoGravity = AVLayerVideoGravityResizeAspect;
     [self.view.layer addSublayer:self.playerLayer];
-        // Lớp phủ tăng độ tương phản & chiều sâu màu sắc (Siêu nhẹ, không tốn RAM)
-    CALayer *contrastLayer = [CALayer layer];
-    contrastLayer.frame = self.view.bounds;
-    contrastLayer.backgroundColor = [UIColor colorWithWhite:0.5 alpha:0.12].CGColor;
-    contrastLayer.compositingFilter = @"overlayBlendMode";
-    contrastLayer.name = @"contrastOverlay";
-    [self.view.layer addSublayer:contrastLayer];
-
     [self setupFullUI];
-[self setupDrawerAndPiP];
-
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(onVideoDidFinish:)
-                                                 name:AVPlayerItemDidPlayToEndTimeNotification
-                                               object:nil];
+    [self setupPiPUI];
+    [self setupDrawerAndPiP];
 
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     self.playerLayer.frame = self.view.bounds;
-        for (CALayer *layer in self.view.layer.sublayers) {
-        if ([layer.name isEqualToString:@"contrastOverlay"]) layer.frame = self.view.bounds;
-    }
-
     self.overlayView.frame = self.view.bounds;
     self.pipOverlay.frame = self.view.bounds;
 }
@@ -120,29 +103,23 @@
 }
 
 - (void)setupFullUI {
-       self.overlayView = [[UIView alloc] initWithFrame:self.view.bounds];
+    self.overlayView = [[UIView alloc] initWithFrame:self.view.bounds];
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleOverlay)];
+    tap.cancelsTouchesInView = NO;
+    [self.overlayView addGestureRecognizer:tap];
     [self.view addSubview:self.overlayView];
- 
-   
-        UIButton *closeBtn = [self makeIconBtn:0 size:40 tag:1 subText:@"✕"];
-    closeBtn.frame = CGRectMake(16, 14, 40, 40);
-    closeBtn.layer.borderWidth = 1.0;
-    closeBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.25].CGColor;
-    for (UIView *sub in closeBtn.subviews) {
-        if ([sub isKindOfClass:[UILabel class]]) {
-            ((UILabel *)sub).font = [UIFont boldSystemFontOfSize:18];
-        }
-    }
+
+    UIButton *closeBtn = [self makeIconBtn:0 size:32 tag:1 subText:@"✕"];
+    closeBtn.frame = CGRectMake(16, 16, 32, 32);
     [self.overlayView addSubview:closeBtn];
 
-
-    self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(64, 14, self.view.bounds.size.width - 80, 42)];
+    self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(58, 16, self.view.bounds.size.width - 200, 32)];
     self.titleLabel.textColor = [UIColor whiteColor];
     self.titleLabel.font = [UIFont boldSystemFontOfSize:14];
     self.titleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [self.overlayView addSubview:self.titleLabel];
 
-    
+   
 
     CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
     UIView *cBox = [[UIView alloc] initWithFrame:CGRectMake((w - 310)/2, (h - 56)/2, 310, 56)];
@@ -165,9 +142,16 @@
     [botBox addSubview:self.curTimeLabel];
 
     self.slider = [[UISlider alloc] initWithFrame:CGRectMake(48, 1, w - 208, 30)];
-    self.slider.minimumTrackTintColor = [UIColor colorWithRed:0.90 green:0.04 blue:0.08 alpha:1.0];
-
+    self.slider.minimumTrackTintColor = [UIColor colorWithRed:0.25 green:0.85 blue:0.75 alpha:1.0];
     self.slider.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(11, 11), NO, 0);
+[[UIColor whiteColor] setFill];
+[[UIBezierPath bezierPathWithOvalInRect:CGRectMake(0, 0, 11, 11)] fill];
+UIImage *thumb = UIGraphicsGetImageFromCurrentImageContext();
+UIGraphicsEndImageContext();
+[self.slider setThumbImage:thumb forState:UIControlStateNormal];
+[self.slider setThumbImage:thumb forState:UIControlStateHighlighted];
+
     [self.slider addTarget:self action:@selector(sliderChanged:) forControlEvents:UIControlEventValueChanged];
     [self.slider addTarget:self action:@selector(sliderTouchDown) forControlEvents:UIControlEventTouchDown];
     [self.slider addTarget:self action:@selector(sliderTouchUp) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside];
@@ -191,8 +175,9 @@
 }
 - (void)setupDrawerAndPiP {
     CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
-    self.drawerView = [[UIView alloc] initWithFrame:CGRectMake(16, 46, w - 42, h - 95)];
-    self.drawerView.backgroundColor = [UIColor colorWithWhite:0.00 alpha:0.25];
+    self.drawerView = [[UIView alloc] initWithFrame:CGRectMake(16, 56, w - 32, h - 108)];
+   self.drawerView.backgroundColor = [UIColor colorWithWhite:0.06 alpha:0.96];
+
     self.drawerView.layer.cornerRadius = 10;
     self.drawerView.hidden = YES;
     self.drawerView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
@@ -302,7 +287,7 @@
     NSURL *url = [NSURL URLWithString:ep[@"url"] ?: @""];
     if (!url) return;
     AVPlayerItem *item = [AVPlayerItem playerItemWithURL:url];
-    if (@available(iOS 10.0, *)) { item.preferredForwardBufferDuration = 8.0; }
+    if (@available(iOS 10.0, *)) { item.preferredForwardBufferDuration = 15.0; }
     [self.player replaceCurrentItemWithPlayerItem:item];
     [self.player play];
     [self updatePlayIcons:YES];
@@ -319,7 +304,6 @@
         }
     }];
     [self.epGrid reloadData];
-    [self resetHideTimer];
 }
 - (void)updatePlayIcons:(BOOL)playing {
     UIImage *ico = [self iconWithType:(playing ? 2 : 1) size:56];
@@ -353,7 +337,6 @@
         self.view.layer.cornerRadius = 0;
         self.view.layer.borderWidth = 0;
     }];
-    [self resetHideTimer];
 }
 
 - (void)onBtnTap:(UIButton *)sender {
@@ -376,61 +359,30 @@
         self.drawerView.hidden = !self.drawerView.hidden;
         [self.epToggleBtn setTitle:(self.drawerView.hidden ? @"≡ Tập" : @"✕ Tập") forState:UIControlStateNormal];
     }
-    [self resetHideTimer];
 }
 
 - (void)seekBy:(Float64)offset {
-    if (self.player.currentItem.status != AVPlayerItemStatusReadyToPlay) return;
     Float64 cur = CMTimeGetSeconds(self.player.currentTime);
     if (!isnan(cur)) [self.player seekToTime:CMTimeMakeWithSeconds(MAX(0, cur + offset), 1)];
 }
-
 
 - (void)sliderTouchDown { self.isSeeking = YES; }
 - (void)sliderChanged:(UISlider *)s {
     Float64 dur = CMTimeGetSeconds(self.player.currentItem.duration);
     if (!isnan(dur) && dur > 0) self.curTimeLabel.text = [NSString stringWithFormat:@"%02ld:%02ld", (long)((NSInteger)(s.value*dur)/60), (long)((NSInteger)(s.value*dur)%60)];
-
 }
-
 - (void)sliderTouchUp {
     Float64 dur = CMTimeGetSeconds(self.player.currentItem.duration);
     if (!isnan(dur) && dur > 0) {
         [self.player seekToTime:CMTimeMakeWithSeconds(self.slider.value * dur, 1) completionHandler:^(BOOL f) { self.isSeeking = NO; }];
     } else { self.isSeeking = NO; }
-    [self resetHideTimer];
 }
 
-- (void)resetHideTimer {
-    [self.hideTimer invalidate];
-    self.hideTimer = nil;
-    if (!self.isPiP && self.drawerView.hidden && self.player.rate > 0) {
-        self.hideTimer = [NSTimer scheduledTimerWithTimeInterval:5.0 target:self selector:@selector(onAutoHide) userInfo:nil repeats:NO];
-    }
+- (void)toggleOverlay {
+    BOOL hide = !self.titleLabel.hidden;
+    for (UIView *v in self.overlayView.subviews) { if (v != self.drawerView) v.hidden = hide; }
+    if (hide) { self.drawerView.hidden = YES; [self.epToggleBtn setTitle:@"≡ Tập" forState:UIControlStateNormal]; }
 }
-
-- (void)onAutoHide {
-    if (self.drawerView.hidden && !self.isSeeking) {
-        for (UIView *sub in self.overlayView.subviews) {
-            sub.hidden = YES;
-        }
-    }
-}
-
-- (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event {
-    if (self.isPiP) return;
-    BOOL show = self.titleLabel.hidden;
-    for (UIView *sub in self.overlayView.subviews) {
-        if (sub != self.drawerView) sub.hidden = !show;
-    }
-    if (!show) {
-        self.drawerView.hidden = YES;
-        [self.epToggleBtn setTitle:@"≡ Tập" forState:UIControlStateNormal];
-    } else {
-        [self resetHideTimer];
-    }
-}
-
 
 - (NSInteger)collectionView:(UICollectionView *)cv numberOfItemsInSection:(NSInteger)sec { return [self currentEpisodes].count; }
 - (UICollectionViewCell *)collectionView:(UICollectionView *)cv cellForItemAtIndexPath:(NSIndexPath *)ip {
@@ -461,21 +413,4 @@
     [self.epToggleBtn setTitle:@"≡ Tập" forState:UIControlStateNormal];
     [self loadEpisodeAtIndex:ip.item];
 }
-- (void)onVideoDidFinish:(NSNotification *)note {
-    if (note.object == self.player.currentItem) {
-        if (self.currentIndex + 1 < [self currentEpisodes].count) {
-            [self loadEpisodeAtIndex:self.currentIndex + 1];
-        } else {
-            [self updatePlayIcons:NO];
-        }
-    }
-}
-
-
-
-- (void)dealloc {
-    [self.hideTimer invalidate];
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
-}
-
 @end
