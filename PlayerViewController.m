@@ -93,6 +93,11 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
 @property (nonatomic, strong) UILabel *totalTimeLabel;
 @property (nonatomic, strong) UIButton *episodeToggleButton;
 @property (nonatomic, assign) BOOL isSliderDragging;
+@property (nonatomic, strong) UIView *centerControlsBox;
+@property (nonatomic, strong) UIButton *prevEpBtn;
+@property (nonatomic, strong) UIButton *rewind10Btn;
+@property (nonatomic, strong) UIButton *forward10Btn;
+@property (nonatomic, strong) UIButton *nextEpBtn;
 
 // Server & Episode Drawer
 @property (nonatomic, strong) UIView *drawerContainerView;
@@ -269,14 +274,26 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
     self.bottomFloatingBar.layer.borderColor = subtleBorder.CGColor;
     [self.controlsOverlayView addSubview:self.bottomFloatingBar];
     
-    // Nút Play/Pause gọn ở mép trái thanh dưới cùng (thay cho nút to giữa màn hình)
-    self.centerPlayPauseButton = [UIButton buttonWithType:UIButtonTypeCustom];
-    [self.centerPlayPauseButton setTitle:@"❚❚" forState:UIControlStateNormal];
-    [self.centerPlayPauseButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    self.centerPlayPauseButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBold];
-    [self.centerPlayPauseButton addTarget:self action:@selector(togglePlayPause) forControlEvents:UIControlEventTouchUpInside];
-    [self.bottomFloatingBar addSubview:self.centerPlayPauseButton];
-    
+           // Cụm 5 nút điều khiển ở giữa màn hình (Icon vector sắc nét)
+    self.centerControlsBox = [[UIView alloc] init];
+    [self.controlsOverlayView addSubview:self.centerControlsBox];
+
+    self.prevEpBtn = [self buildCenterGlyphBtn:3 dim:40 badge:nil sel:@selector(handlePrevEpisode)];
+    self.rewind10Btn = [self buildCenterGlyphBtn:5 dim:44 badge:@"10" sel:@selector(handleRewind10)];
+
+    self.centerPlayPauseButton = [self buildCenterGlyphBtn:2 dim:56 badge:nil sel:@selector(togglePlayPause)];
+    self.centerPlayPauseButton.layer.borderWidth = 1.5;
+    self.centerPlayPauseButton.layer.borderColor = UIColorFromRGB(0xE50914).CGColor;
+
+    self.forward10Btn = [self buildCenterGlyphBtn:6 dim:44 badge:@"10" sel:@selector(handleForward10)];
+    self.nextEpBtn = [self buildCenterGlyphBtn:4 dim:40 badge:nil sel:@selector(handleNextEpisode)];
+
+    [self.centerControlsBox addSubview:self.prevEpBtn];
+    [self.centerControlsBox addSubview:self.rewind10Btn];
+    [self.centerControlsBox addSubview:self.centerPlayPauseButton];
+    [self.centerControlsBox addSubview:self.forward10Btn];
+    [self.centerControlsBox addSubview:self.nextEpBtn];
+
     self.currentTimeLabel = [[UILabel alloc] init];
     self.currentTimeLabel.text = @"00:00";
     self.currentTimeLabel.textColor = [UIColor whiteColor];
@@ -434,27 +451,32 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
     CGFloat titleW = CGRectGetMinX(self.rightPillContainer.frame) - titleX - 12;
     self.titleLabel.frame = CGRectMake(titleX, 0, MAX(40, titleW), 38);
     
-    // 2. Floating Bottom Bar Layout
+    // 2. Cụm 5 nút điều khiển ở giữa màn hình
+    self.centerControlsBox.frame = CGRectMake((w - 300) / 2.0, (h - 56) / 2.0, 300, 56);
+    self.prevEpBtn.frame = CGRectMake(0, 8, 40, 40);
+    self.rewind10Btn.frame = CGRectMake(56, 6, 44, 44);
+    self.centerPlayPauseButton.frame = CGRectMake(122, 0, 56, 56);
+    self.forward10Btn.frame = CGRectMake(200, 6, 44, 44);
+    self.nextEpBtn.frame = CGRectMake(260, 8, 40, 40);
+    
+    // 3. Floating Bottom Bar Layout
     CGFloat bottomBarH = 48.0;
     self.bottomFloatingBar.frame = CGRectMake(16, h - bottomBarH - 10, w - 32, bottomBarH);
     CGFloat barW = self.bottomFloatingBar.bounds.size.width;
-    
-    CGFloat playBtnW = 34.0;
-    self.centerPlayPauseButton.frame = CGRectMake(8, 0, playBtnW, bottomBarH);
     
     CGFloat epBtnW = 74.0;
     CGFloat epBtnH = 32.0;
     self.episodeToggleButton.frame = CGRectMake(barW - epBtnW - 8, (bottomBarH - epBtnH) / 2.0, epBtnW, epBtnH);
     
-    CGFloat timeW = 50.0;
-    self.currentTimeLabel.frame = CGRectMake(CGRectGetMaxX(self.centerPlayPauseButton.frame), 0, timeW, bottomBarH);
+    CGFloat timeW = 54.0;
+    self.currentTimeLabel.frame = CGRectMake(10, 0, timeW, bottomBarH);
     self.totalTimeLabel.frame = CGRectMake(CGRectGetMinX(self.episodeToggleButton.frame) - timeW - 6, 0, timeW, bottomBarH);
     
     CGFloat sliderX = CGRectGetMaxX(self.currentTimeLabel.frame) + 4;
     CGFloat sliderW = CGRectGetMinX(self.totalTimeLabel.frame) - sliderX - 4;
     self.progressSlider.frame = CGRectMake(sliderX, 0, MAX(40, sliderW), bottomBarH);
     
-    // 3. Server & Episode Drawer Layout
+    // 4. Server & Episode Drawer Layout
     CGFloat drawerTop = CGRectGetMaxY(self.topBarView.frame) + 10;
     CGFloat drawerBottom = CGRectGetMinY(self.bottomFloatingBar.frame) - 10;
     CGFloat drawerH = MAX(140, drawerBottom - drawerTop);
@@ -469,9 +491,11 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
     [self.episodeCollectionView.collectionViewLayout invalidateLayout];
 }
 
+
 - (void)toggleDrawer {
     self.isDrawerOpen = !self.isDrawerOpen;
     self.drawerContainerView.hidden = !self.isDrawerOpen;
+    self.centerControlsBox.hidden = self.isDrawerOpen;
     
     if (self.isDrawerOpen) {
         self.episodeToggleButton.backgroundColor = UIColorFromRGB(0xE50914);
@@ -482,6 +506,7 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
         [self.episodeToggleButton setTitle:@"≡ Tập" forState:UIControlStateNormal];
     }
 }
+
 
 
 #pragma mark - Server & Episode Management
@@ -612,7 +637,8 @@ if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
     [self.player replaceCurrentItemWithPlayerItem:self.currentItem];
     [self.player play];
     self.player.rate = self.playbackRate;
-    [self.centerPlayPauseButton setTitle:@"❚❚" forState:UIControlStateNormal];
+   [self.centerPlayPauseButton setImage:[self renderSharpGlyph:2 dim:56] forState:UIControlStateNormal];
+
 }
 
 - (void)removeCurrentItemObservers {
@@ -664,8 +690,11 @@ if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
     if (self.currentEpisodeIndex + 1 < self.currentEpisodes.count) {
         [self playEpisodeAtIndex:self.currentEpisodeIndex + 1];
     } else {
-        [self.centerPlayPauseButton setTitle:@"▶" forState:UIControlStateNormal];
+    [self.centerPlayPauseButton setImage:[self renderSharpGlyph:1 dim:56] forState:UIControlStateNormal];
+
     }
+    
+    
 }
 
 #pragma mark - Progress Persistence & Slider
@@ -761,13 +790,14 @@ if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
     if (self.player.rate > 0.0) {
         [self.player pause];
         [self saveCurrentPlaybackProgress];
-        [self.centerPlayPauseButton setTitle:@"▶" forState:UIControlStateNormal];
+        [self.centerPlayPauseButton setImage:[self renderSharpGlyph:1 dim:56] forState:UIControlStateNormal];
     } else {
         [self.player play];
         self.player.rate = self.playbackRate;
-        [self.centerPlayPauseButton setTitle:@"❚❚" forState:UIControlStateNormal];
+        [self.centerPlayPauseButton setImage:[self renderSharpGlyph:2 dim:56] forState:UIControlStateNormal];
     }
 }
+
 
 - (void)hideControlsTapped {
     self.controlsOverlayView.hidden = YES;
@@ -859,7 +889,8 @@ if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
         self.sleepTimer = nil;
         [self.player pause];
         [self saveCurrentPlaybackProgress];
-        [self.centerPlayPauseButton setTitle:@"▶" forState:UIControlStateNormal];
+       [self.centerPlayPauseButton setImage:[self renderSharpGlyph:1 dim:56] forState:UIControlStateNormal];
+
     }
 }
 #pragma mark - Floating PiP on UIWindow
@@ -882,9 +913,9 @@ if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
     self.pipExpandButton = [UIButton buttonWithType:UIButtonTypeCustom];
     self.pipExpandButton.backgroundColor = UIColorFromRGB(0xE50914);
     self.pipExpandButton.layer.cornerRadius = 13.0;
-    [self.pipExpandButton setTitle:@"⤢" forState:UIControlStateNormal];
+[self.pipExpandButton setTitle:@"\u2197" forState:UIControlStateNormal];
     [self.pipExpandButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    self.pipExpandButton.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightBold];
+    self.pipExpandButton.titleLabel.font = [UIFont boldSystemFontOfSize:14];
     [self.pipExpandButton addTarget:self action:@selector(expandFromPiP) forControlEvents:UIControlEventTouchUpInside];
     [self.pipOverlayControls addSubview:self.pipExpandButton];
 }
@@ -895,6 +926,7 @@ if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
     [self.playerContainerView addGestureRecognizer:mainTap];
     
     self.pipTapGesture = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(togglePlayPause)];
+   self.pipTapGesture.cancelsTouchesInView = NO;
     self.pipTapGesture.enabled = NO;
     [self.pipOverlayControls addGestureRecognizer:self.pipTapGesture];
     
@@ -1015,6 +1047,52 @@ if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
     if (indexPath.item == self.currentEpisodeIndex) return;
     [self saveCurrentPlaybackProgress];
     [self playEpisodeAtIndex:indexPath.item];
+}
+- (UIImage *)renderSharpGlyph:(NSInteger)kind dim:(CGFloat)dim {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(dim, dim), NO, 0.0);
+    CGContextRef g = UIGraphicsGetCurrentContext();
+    [[UIColor whiteColor] setFill];
+    [[UIColor whiteColor] setStroke];
+    CGContextSetLineWidth(g, 2.0);
+    CGContextSetLineCap(g, kCGLineCapRound);
+    CGFloat lo = dim * 0.28, hi = dim - lo, mid = dim * 0.5;
+    if (kind == 1) { // Play
+        CGContextMoveToPoint(g, lo + 2.0, lo); CGContextAddLineToPoint(g, hi, mid); CGContextAddLineToPoint(g, lo + 2.0, hi);
+        CGContextClosePath(g); CGContextFillPath(g);
+    } else if (kind == 2) { // Pause
+        CGFloat barW = dim * 0.11;
+        CGContextFillRect(g, CGRectMake(mid - barW - 2.5, lo, barW, hi - lo));
+        CGContextFillRect(g, CGRectMake(mid + 2.5, lo, barW, hi - lo));
+    } else if (kind == 3 || kind == 4) { // Prev / Next
+        BOOL next = (kind == 4);
+        CGContextFillRect(g, CGRectMake(next ? hi - 2.4 : lo, lo + 2.0, 2.4, hi - lo - 4.0));
+        CGContextMoveToPoint(g, next ? lo : hi, lo + 2.0);
+        CGContextAddLineToPoint(g, next ? hi - 4.0 : lo + 4.0, mid);
+        CGContextAddLineToPoint(g, next ? lo : hi, hi - 2.0);
+        CGContextClosePath(g); CGContextFillPath(g);
+    } else { // Arc -10 / +10
+        BOOL fwd = (kind == 6);
+        CGContextAddArc(g, mid, mid, dim * 0.27, -M_PI_2, fwd ? M_PI * 1.15 : -M_PI * 2.15, !fwd);
+        CGContextStrokePath(g);
+    }
+    UIImage *out = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return out;
+}
+- (UIButton *)buildCenterGlyphBtn:(NSInteger)kind dim:(CGFloat)dim badge:(NSString *)badge sel:(SEL)sel {
+    UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
+    btn.frame = CGRectMake(0, 0, dim, dim);
+    btn.layer.cornerRadius = dim * 0.5;
+    btn.backgroundColor = [UIColor colorWithWhite:0.06 alpha:0.75];
+    [btn setImage:[self renderSharpGlyph:kind dim:dim] forState:UIControlStateNormal];
+    if (badge.length > 0) {
+        UILabel *num = [[UILabel alloc] initWithFrame:btn.bounds];
+        num.text = badge; num.textColor = [UIColor whiteColor];
+        num.font = [UIFont boldSystemFontOfSize:9.5]; num.textAlignment = NSTextAlignmentCenter;
+        [btn addSubview:num];
+    }
+    [btn addTarget:self action:sel forControlEvents:UIControlEventTouchUpInside];
+    return btn;
 }
 
 @end
