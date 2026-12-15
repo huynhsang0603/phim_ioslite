@@ -14,7 +14,7 @@ static PlayerViewController *activePipPlayerVC = nil;
 @property (nonatomic, strong) id timeObserver;
 
 // Nhận dữ liệu động từ loadNewPayload:(NSDictionary *)dict
-@property (nonatomic, copy) NSString *movieTitle;
+
 @property (nonatomic, strong) NSArray<NSDictionary *> *streams;
 @property (nonatomic, strong) NSArray<NSDictionary *> *currentEpisodes;
 @property (nonatomic, assign) NSInteger currentStreamIndex;
@@ -126,16 +126,7 @@ static PlayerViewController *activePipPlayerVC = nil;
     self.titleLabel.textColor = [UIColor whiteColor];
     self.titleLabel.font = [UIFont boldSystemFontOfSize:16];
     [self.overlayView addSubview:self.titleLabel];
-    
-    self.hlsBadge = [[UILabel alloc] init];
-    self.hlsBadge.text = @"HLS (bỏ quảng cáo)";
-    self.hlsBadge.textColor = [UIColor lightGrayColor];
-    self.hlsBadge.font = [UIFont systemFontOfSize:11];
-    self.hlsBadge.textAlignment = NSTextAlignmentCenter;
-    self.hlsBadge.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.9];
-    self.hlsBadge.layer.cornerRadius = 16;
-    self.hlsBadge.clipsToBounds = YES;
-    [self.overlayView addSubview:self.hlsBadge];
+   
     
     self.centerControlsView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 380, 70)];
     [self.overlayView addSubview:self.centerControlsView];
@@ -171,11 +162,7 @@ static PlayerViewController *activePipPlayerVC = nil;
     
     CGFloat xOffset = 6;
     NSArray *safeStreams = [self.streams isKindOfClass:[NSArray class]] ? self.streams : @[];
-    for (NSInteger i = 0; i < safeStreams.count; i++) {
-        NSDictionary *item = safeStreams[i];
-        if (![item isKindOfClass:[NSDictionary class]]) continue;
-        NSString *name = item[@"server_name"] ?: item[@"name"] ?: @"Luồng phát";
-        
+    
         UIButton *tabBtn = [UIButton buttonWithType:UIButtonTypeSystem];
         tabBtn.tag = 1000 + i;
         [tabBtn setTitle:name forState:UIControlStateNormal];
@@ -236,6 +223,61 @@ static PlayerViewController *activePipPlayerVC = nil;
     [self.view addGestureRecognizer:tap];
     [self resetHideTimer];
 }
+
+#pragma mark - Hàm tương thích PlayerViewController.h
+
+- (void)loadNewPayload:(NSDictionary *)dict {
+    if (![dict isKindOfClass:[NSDictionary class]]) return;
+    
+    // Đọc động mọi key tên phim, danh sách luồng và vị trí tập từ payload
+    self.movieTitle = dict[@"movieTitle"] ?: dict[@"title"] ?: dict[@"name"] ?: @"Đang phát";
+    
+    NSArray *rawStreams = dict[@"streams"] ?: dict[@"episodes"] ?: dict[@"servers"];
+    self.streams = [rawStreams isKindOfClass:[NSArray class]] ? rawStreams : @[];
+    
+    self.currentStreamIndex = [dict[@"streamIndex"] ?: dict[@"serverIndex"] ?: @0 integerValue];
+    self.currentEpisodeIndex = [dict[@"episodeIndex"] ?: dict[@"index"] ?: @0 integerValue];
+    
+    if (self.isViewLoaded) {
+        [self rebuildStreamTabs];
+        [self reloadStreamData];
+        [self loadEpisodeAtIndex:self.currentEpisodeIndex];
+    }
+}
+
+- (void)expandFromPiP {
+    if (self.pipController.isPictureInPictureActive) {
+        [self.pipController stopPictureInPicture];
+    }
+}
+
+- (void)rebuildStreamTabs {
+    for (UIView *sub in self.streamScroll.subviews) [sub removeFromSuperview];
+    
+    CGFloat xOffset = 6;
+    for (NSInteger i = 0; i < self.streams.count; i++) {
+        NSDictionary *item = self.streams[i];
+        if (![item isKindOfClass:[NSDictionary class]]) continue;
+        NSString *name = item[@"server_name"] ?: item[@"name"] ?: item[@"title"] ?: @"Luồng phát";
+        
+        UIButton *tabBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+        tabBtn.tag = 1000 + i;
+        [tabBtn setTitle:name forState:UIControlStateNormal];
+        tabBtn.titleLabel.font = [UIFont boldSystemFontOfSize:13];
+        
+        CGFloat btnW = [name sizeWithAttributes:@{NSFontAttributeName: tabBtn.titleLabel.font}].width + 24;
+        tabBtn.frame = CGRectMake(xOffset, 3, btnW, 30);
+        tabBtn.layer.cornerRadius = 15;
+        tabBtn.backgroundColor = (i == self.currentStreamIndex) ? [UIColor colorWithWhite:0.25 alpha:0.9] : [UIColor clearColor];
+        [tabBtn setTitleColor:(i == self.currentStreamIndex ? [UIColor whiteColor] : [UIColor lightGrayColor]) forState:UIControlStateNormal];
+        
+        [tabBtn addTarget:self action:@selector(streamTabTapped:) forControlEvents:UIControlEventTouchUpInside];
+        [self.streamScroll addSubview:tabBtn];
+        xOffset += btnW + 8;
+    }
+    self.streamScroll.contentSize = CGSizeMake(xOffset, 38);
+}
+
 - (void)reloadStreamData {
     if ([self.streams isKindOfClass:[NSArray class]] && self.currentStreamIndex < self.streams.count) {
         NSDictionary *srv = self.streams[self.currentStreamIndex];
