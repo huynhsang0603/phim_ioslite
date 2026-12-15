@@ -35,6 +35,11 @@
     [self.view.layer addSublayer:self.playerLayer];
     [self setupFullUI];
     [self setupPiPUI];
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(onVideoDidFinish:)
+                                                 name:AVPlayerItemDidPlayToEndTimeNotification
+                                               object:nil];
+
 }
 
 - (void)viewDidLayoutSubviews {
@@ -412,4 +417,18 @@
     [self.epToggleBtn setTitle:@"≡ Tập" forState:UIControlStateNormal];
     [self loadEpisodeAtIndex:ip.item];
 }
+- (void)onVideoDidFinish:(NSNotification *)note {
+    if (note.object == self.player.currentItem) {
+        if (self.currentIndex + 1 < [self currentEpisodes].count) {
+            [self loadEpisodeAtIndex:self.currentIndex + 1];
+        } else {
+            [self updatePlayIcons:NO];
+        }
+    }
+}
+
+- (void)dealloc {
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+}
+
 @end
