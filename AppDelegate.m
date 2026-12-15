@@ -2,7 +2,7 @@
 #import <WebKit/WebKit.h>
 #import "PlayerViewController.h"
 @interface AppDelegate () <WKNavigationDelegate, WKUIDelegate>
-@property (strong, nonatomic) WKWebView *webView;
+@property (strong, nonatomic) PlayerViewController *activePlayer;
 @end
 
 @implementation AppDelegate
@@ -98,13 +98,16 @@
             NSData *data = [jsonStr dataUsingEncoding:NSUTF8StringEncoding];
             NSDictionary *dict = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
             if (dict) {
-                PlayerViewController *pvc = [[PlayerViewController alloc] init];
-                pvc.movieTitle = dict[@"movie"] ?: @"Phim";
-                pvc.groupTitle = dict[@"group"] ?: @"";
-                pvc.episodes = dict[@"episodes"] ?: @[];
-                pvc.currentIndex = [dict[@"index"] integerValue];
-                [self.window.rootViewController presentViewController:pvc animated:YES completion:nil];
-            }
+    if (!self.activePlayer || !self.activePlayer.parentViewController) {
+        self.activePlayer = [[PlayerViewController alloc] init];
+        [self.window.rootViewController addChildViewController:self.activePlayer];
+        self.activePlayer.view.frame = self.window.rootViewController.view.bounds;
+        [self.window.rootViewController.view addSubview:self.activePlayer.view];
+        [self.activePlayer didMoveToParentViewController:self.window.rootViewController];
+    }
+    [self.activePlayer loadNewPayload:dict];
+    [self.activePlayer expandFromPiP];
+}
         }
         decisionHandler(WKNavigationActionPolicyCancel);
         return;
