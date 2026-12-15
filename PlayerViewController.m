@@ -399,14 +399,7 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
     [self.drawerContainerView addSubview:self.episodeCollectionView];
 }
 
-- (UIButton *)createTopIconButtonWithTitle:(NSString *)title action:(SEL)action {
-    UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
-    [btn setTitle:title forState:UIControlStateNormal];
-    [btn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    btn.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
-    [btn addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-    return btn;
-}
+
 
 - (UIImage *)createCircularThumbImageWithDiameter:(CGFloat)diameter color:(UIColor *)color {
     CGRect rect = CGRectMake(0, 0, diameter, diameter);
