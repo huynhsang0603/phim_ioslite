@@ -1,0 +1,600 @@
+#import <UIKit/UIKit.h>
+#import <AVFoundation/AVFoundation.h>
+
+@interface PlayerViewController : UIViewController <UICollectionViewDataSource, UICollectionViewDelegate>
+
+@property (nonatomic, strong) AVPlayer *player;
+@property (nonatomic, strong) AVPlayerLayer *playerLayer;
+
+@end
+#import "PlayerViewController.h"
+
+@interface PlayerViewController () {
+    UIView *_overlayView;
+    UILabel *_titleLabel;
+    UISlider *_slider;
+    UIButton *_playPauseBtn;
+    UIButton *_epToggleBtn;
+    UIView *_drawerView;
+    UIScrollView *_serverScroll;
+    UICollectionView *_epGrid;
+    id _timeObserver;
+    NSTimer *_hideTimer;
+    BOOL _isSeeking;
+    BOOL _isPiP;
+}
+
+@property (nonatomic, strong) NSString *movieTitle;
+@property (nonatomic, strong) NSString *curServerTitle;
+@property (nonatomic, strong) NSArray<NSDictionary *> *servers;
+@property (nonatomic, assign) NSInteger currentIndex;
+@property (nonatomic, assign) NSInteger currentServerIndex;
+
+@end
+
+@implementation PlayerViewController
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    
+    self.view.backgroundColor = [UIColor blackColor];
+    self.player = [[AVPlayer alloc] init];
+    self.playerLayer = [AVPlayerLayer playerLayerWithPlayer:self.player];
+    self.playerLayer.videoGravity = AVLayerVideoGravityResizeAspect;
+    [self.view.layer addSublayer:self.playerLayer];
+    
+    [self setupFullUI];
+    [self setupDrawerAndPiP];
+    
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(onVideoDidFinish:)
+                                                 name:AVPlayerItemDidPlayToEndTimeNotification
+                                               object:nil];
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    self.playerLayer.frame = self.view.bounds;
+    
+    if (_overlayView) _overlayView.frame = self.view.bounds;
+    if (_pipOverlay) _pipOverlay.frame = self.view.bounds;
+}
+
+- (UIImage *)iconWithType:(NSInteger)type size:(CGFloat)s {
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(s, s), NO, 0);
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    [[UIColor whiteColor] setFill];
+    [[UIColor whiteColor] setStroke];
+    CGContextSetLineWidth(ctx, 2.0);
+    CGFloat m = s * 0.28, r = s - m, c = s * 0.5;
+    
+    if (type == 1) { // Play
+        CGContextMoveToPoint(ctx, m + 2, m);
+        CGContextAddLineToPoint(ctx, r, c);
+        CGContextAddLineToPoint(ctx, m + 2, r);
+        CGContextClosePath();
+        CGContextFillPath(ctx);
+    } else if (type == 2) { // Pause
+        CGFloat w = s * 0.12;
+        CGContextFillRect(ctx, CGRectMake(c - w - 2.5, m, w, r - m));
+        CGContextFillRect(ctx, CGRectMake(c + 2.5, m, w, r - m));
+    } else if (type == 3) { // Prev
+        CGContextFillRect(ctx, CGRectMake(m, m + 2, 2.5, r - m - 4));
+        CGContextMoveToPoint(ctx, r, m + 2);
+        CGContextAddLineToPoint(ctx, m + 4, c);
+        CGContextAddLineToPoint(ctx, r, r - 2);
+        CGContextClosePath();
+        CGContextFillPath(ctx);
+    } else if (type == 4) { // Next
+        CGContextFillRect(ctx, CGRectMake(r - 2.5, m + 2, 2.5, r - m - 4));
+        CGContextMoveToPoint(ctx, m, m + 2);
+        CGContextAddLineToPoint(ctx, r - 4, c);
+        CGContextAddLineToPoint(ctx, m, r - 2);
+        CGContextClosePath();
+        CGContextFillPath(ctx);
+    } else if (type == 5 || type == 6) { // Rewind / Forward
+        BOOL isFwd = (type == 6);
+        CGContextAddArc(ctx, c, c, s * 0.26, isFwd ? -M_PI_2 : -M_PI_2, isFwd ? M_PI * 1.1 : -M_PI * 2.1, !isFwd);
+        CGContextStrokePath(ctx);
+    }
+    
+    UIImage *img = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return img;
+}
+
+- (UIButton *)makeIconBtn:(NSInteger)icoType size:(CGFloat)s tag:(NSInteger)tag subText:(NSString *)sub {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+    b.frame = CGRectMake(0, 0, s, s);
+    b.layer.cornerRadius = s / 2.0;
+    b.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.55];
+    
+    if (icoType > 0) {
+        [b setImage:[self iconWithType:icoType size:s] forState:UIControlStateNormal];
+    }
+    
+    if (sub) {
+        UILabel *lbl = [[UILabel alloc] initWithFrame:b.bounds];
+        lbl.text = sub;
+        lbl.textColor = [UIColor whiteColor];
+        lbl.font = [UIFont boldSystemFontOfSize:9];
+        lbl.textAlignment = NSTextAlignmentCenter;
+        [b addSubview:lbl];
+    }
+    
+    b.tag = tag;
+    [b addTarget:self action:@selector(onBtnTap:) forControlEvents:UIControlEventTouchUpInside];
+    return b;
+}
+
+- (void)setupFullUI {
+    _overlayView = [[UIView alloc] initWithFrame:self.view.bounds];
+    [self.view addSubview:_overlayView];
+
+    UIButton *closeBtn = [self makeIconBtn:0 size:40 tag:1 subText:@"✕"];
+    closeBtn.frame = CGRectMake(16, 14, 40, 40);
+    closeBtn.layer.borderWidth = 1.0;
+    closeBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.25].CGColor;
+    
+    for (UIView *sub in closeBtn.subviews) {
+        if ([sub isKindOfClass:[UILabel class]]) {
+            ((UILabel *)sub).font = [UIFont boldSystemFontOfSize:18];
+        }
+    }
+    
+    [_overlayView addSubview:closeBtn];
+
+    _titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(64, 14, self.view.bounds.size.width - 80, 42)];
+    _titleLabel.textColor = [UIColor whiteColor];
+    _titleLabel.font = [UIFont boldSystemFontOfSize:14];
+    _titleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    [_overlayView addSubview:_titleLabel];
+
+    CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+    UIView *cBox = [[UIView alloc] initWithFrame:CGRectMake((w - 310)/2, (h - 56)/2, 310, 56)];
+    cBox.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    [_overlayView addSubview:cBox];
+
+    UIButton *prevB = [self makeIconBtn:3 size:40 tag:2 subText:nil]; prevB.frame = CGRectMake(0, 8, 40, 40);
+    UIButton *rwB = [self makeIconBtn:5 size:44 tag:3 subText:@"10"]; rwB.frame = CGRectMake(58, 6, 44, 44);
+    _playPauseBtn = [self makeIconBtn:2 size:56 tag:4 subText:nil]; _playPauseBtn.frame = CGRectMake(127, 0, 56, 56);
+    UIButton *ffB = [self makeIconBtn:6 size:44 tag:5 subText:@"10"]; ffB.frame = CGRectMake(208, 6, 44, 44);
+    UIButton *nextB = [self makeIconBtn:4 size:40 tag:6 subText:nil]; nextB.frame = CGRectMake(270, 8, 40, 40);
+    
+    [cBox addSubview:prevB];
+    [cBox addSubview:rwB];
+    [cBox addSubview:_playPauseBtn];
+    [cBox addSubview:ffB];
+    [cBox addSubview:nextB];
+
+    UIView *botBox = [[UIView alloc] initWithFrame:CGRectMake(16, h - 42, w - 32, 32)];
+    botBox.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
+    [_overlayView addSubview:botBox];
+
+    UILabel *curTimeLabel = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 46, 32)];
+    curTimeLabel.text = @"00:00";
+    curTimeLabel.textColor = [UIColor whiteColor];
+    curTimeLabel.font = [UIFont systemFontOfSize:11];
+    [botBox addSubview:curTimeLabel];
+
+    _slider = [[UISlider alloc] initWithFrame:CGRectMake(48, 1, w - 208, 30)];
+    _slider.minimumTrackTintColor = [UIColor colorWithRed:0.90 green:0.04 blue:0.08 alpha:1.0];
+    
+    _slider.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    [_slider addTarget:self action:@selector(sliderChanged:) forControlEvents:UIControlEventValueChanged];
+    [_slider addTarget:self action:@selector(sliderTouchDown) forControlEvents:UIControlEventTouchDown];
+    [_slider addTarget:self action:@selector(sliderTouchUp) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside];
+    
+    [botBox addSubview:_slider];
+
+    UILabel *durTimeLabel = [[UILabel alloc] initWithFrame:CGRectMake(w - 154, 0, 46, 32)];
+    durTimeLabel.text = @"00:00";
+    durTimeLabel.textColor = [UIColor whiteColor];
+    durTimeLabel.font = [UIFont systemFontOfSize:11];
+    durTimeLabel.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+    
+    [botBox addSubview:durTimeLabel];
+
+    _epToggleBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+    _epToggleBtn.frame = CGRectMake(w - 102, 2, 70, 28);
+    _epToggleBtn.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.85];
+    _epToggleBtn.layer.cornerRadius = 6;
+    
+    [_epToggleBtn setTitle:@"≡ Tập" forState:UIControlStateNormal];
+    _epToggleBtn.titleLabel.font = [UIFont boldSystemFontOfSize:12];
+    _epToggleBtn.tag = 7;
+    _epToggleBtn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+    [_epToggleBtn addTarget:self action:@selector(onBtnTap:) forControlEvents:UIControlEventTouchUpInside];
+    
+    [botBox addSubview:_epToggleBtn];
+}
+
+- (void)setupDrawerAndPiP {
+    CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+    _drawerView = [[UIView alloc] initWithFrame:CGRectMake(16, 62, w - 32, h - 114)];
+    _drawerView.backgroundColor = [UIColor colorWithWhite:0.08 alpha:1.0];
+    _drawerView.opaque = YES;
+    _drawerView.layer.cornerRadius = 10;
+    _drawerView.layer.borderWidth = 1.0;
+    _drawerView.layer.borderColor = [UIColor colorWithWhite:0.22 alpha:1.0].CGColor;
+    _drawerView.hidden = YES;
+    _drawerView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    
+    [_overlayView addSubview:_drawerView];
+
+    _serverScroll = [[UIScrollView alloc] initWithFrame:CGRectMake(8, 6, _drawerView.bounds.size.width - 16, 34)];
+    _serverScroll.showsHorizontalScrollIndicator = NO;
+    _serverScroll.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    
+    [_drawerView addSubview:_serverScroll];
+
+    UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
+    layout.minimumInteritemSpacing = 8;
+    layout.minimumLineSpacing = 8;
+    layout.sectionInset = UIEdgeInsetsMake(8, 8, 8, 8);
+    CGFloat itemW = MAX(62, (_drawerView.bounds.size.width - 16 - 9 * 8) / 10.0);
+    layout.itemSize = CGSizeMake(itemW, 32);
+
+    _epGrid = [[UICollectionView alloc] initWithFrame:CGRectMake(0, 44, _drawerView.bounds.size.width, _drawerView.bounds.size.height - 44)
+                                   collectionViewLayout:layout];
+    
+    _epGrid.backgroundColor = [UIColor clearColor];
+    _epGrid.dataSource = self;
+    _epGrid.delegate = self;
+    _epGrid.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    
+    [_epGrid registerClass:[UICollectionViewCell class] forCellWithReuseIdentifier:@"epCell"];
+    
+    [_drawerView addSubview:_epGrid];
+
+    // PiP Overlay
+    UIView *pipOverlay = [[UIView alloc] initWithFrame:self.view.bounds];
+    pipOverlay.hidden = YES;
+    [self.view addSubview:pipOverlay];
+
+    UIButton *pipClose = [self makeIconBtn:0 size:26 tag:8 subText:@"✕"];
+    pipClose.frame = CGRectMake(8, 8, 26, 26);
+    
+    [pipOverlay addSubview:pipClose];
+
+    UIButton *pipExpand = [self makeIconBtn:0 size:26 tag:9 subText:@"⤢"];
+    pipExpand.frame = CGRectMake(w - 34, 8, 26, 26);
+    pipExpand.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+    
+    [pipOverlay addSubview:pipExpand];
+
+    UIButton *pipPlayBtn = [self makeIconBtn:2 size:38 tag:4 subText:nil];
+    pipPlayBtn.center = CGPointMake(w / 2.0, h / 2.0);
+    pipPlayBtn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+                                  UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    
+    [pipOverlay addSubview:pipPlayBtn];
+}
+
+- (void)loadNewPayload:(NSDictionary *)dict {
+    _movieTitle = dict[@"movie"] ?: @"Phim";
+    self.curServerTitle = dict[@"curTitle"] ?: @"";
+    _servers = dict[@"servers"] ?: @[];
+    _currentIndex = [dict[@"index"] integerValue];
+    _currentServerIndex = 0;
+    
+    for (NSInteger i = 0; i < _servers.count; i++) {
+        if ([_servers[i][@"title"] isEqualToString:self.curServerTitle]) {
+            _currentServerIndex = i;
+            break;
+        }
+    }
+    
+    [self rebuildServerTabs];
+    [self loadEpisodeAtIndex:_currentIndex];
+}
+
+- (void)rebuildServerTabs {
+    for (UIView *v in _serverScroll.subviews) [v removeFromSuperview];
+    CGFloat x = 4;
+    
+    for (NSInteger i = 0; i < _servers.count; i++) {
+        NSString *t = _servers[i][@"title"] ?: @"Server";
+        UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+        
+        [b setTitle:t forState:UIControlStateNormal];
+        b.titleLabel.font = [UIFont boldSystemFontOfSize:12];
+        CGFloat bw = MAX(80, t.length * 8 + 20);
+        b.frame = CGRectMake(x, 2, bw, 28);
+        b.layer.cornerRadius = 5;
+        
+        b.backgroundColor = (i == _currentServerIndex) ? [UIColor colorWithWhite:0.35 alpha:0.9] : [UIColor clearColor];
+        b.tag = 100 + i;
+        [b addTarget:self action:@selector(onServerTap:) forControlEvents:UIControlEventTouchUpInside];
+        
+        [_serverScroll addSubview:b];
+        x += bw + 6;
+    }
+    
+    _serverScroll.contentSize = CGSizeMake(x, 32);
+}
+
+- (void)onServerTap:(UIButton *)sender {
+    _currentServerIndex = sender.tag - 100;
+    [self rebuildServerTabs];
+    [self loadEpisodeAtIndex:_currentIndex];
+}
+
+- (NSArray *)currentEpisodes {
+    if (_currentServerIndex < 0 || _currentServerIndex >= _servers.count) return @[];
+    
+    return _servers[_currentServerIndex][@"episodes"] ?: @[];
+}
+
+- (void)loadEpisodeAtIndex:(NSInteger)idx {
+    NSArray *eps = [self currentEpisodes];
+    
+    if (idx < 0 || idx >= eps.count) return;
+    
+    _currentIndex = idx;
+    NSDictionary *ep = eps[idx];
+    NSString *epName = ep[@"name"] ?: [NSString stringWithFormat:@"%ld", (long)(idx + 1)];
+    
+    if ([epName.lowercaseString rangeOfString:@"tập"].location == NSNotFound) {
+        epName = [NSString stringWithFormat:@"Tập %@", epName];
+    }
+    
+    NSString *sTitle = (_currentServerIndex < _servers.count) ? _servers[_currentServerIndex][@"title"] : @"";
+    NSString *grp = sTitle.length > 0 ? [NSString stringWithFormat:@" (%@)", sTitle] : @"";
+    
+    _titleLabel.text = [NSString stringWithFormat:@"%@ — %@%@", _movieTitle, epName, grp];
+    
+    if (_timeObserver) {
+        [_player removeTimeObserver:_timeObserver];
+        _timeObserver = nil;
+    }
+    
+    [_player pause];
+    [_player replaceCurrentItemWithPlayerItem:nil];
+
+    NSURL *url = [NSURL URLWithString:ep[@"url"] ?: @""];
+    
+    if (!url) return;
+
+    AVPlayerItem *item = [AVPlayerItem playerItemWithURL:url];
+    
+    if (@available(iOS 10.0, *)) {
+        item.preferredForwardBufferDuration = 8.0;
+    }
+    
+    [_player replaceCurrentItemWithPlayerItem:item];
+    [_player play];
+    [self updatePlayIcons:YES];
+
+    __weak typeof(self) weakSelf = self;
+
+    _timeObserver = [_player addPeriodicTimeObserverForInterval:CMTimeMake(1, 1)
+                                                         queue:dispatch_get_main_queue()
+                                                     usingBlock:^(CMTime time) {
+        if (weakSelf.isSeeking) return;
+        
+        Float64 cur = CMTimeGetSeconds(time);
+        Float64 dur = CMTimeGetSeconds(weakSelf.player.currentItem.duration);
+        
+        if (!isnan(cur)) weakSelf.curTimeLabel.text = [NSString stringWithFormat:@"%02ld:%02ld", (long)((NSInteger)cur/60), (long)((NSInteger)cur%60)];
+        
+        if (!isnan(dur) && dur > 0) {
+            weakSelf.durTimeLabel.text = [NSString stringWithFormat:@"%02ld:%02ld", (long)((NSInteger)dur/60), (long)((NSInteger)dur%60)];
+            weakSelf.slider.value = cur / dur;
+        }
+    }];
+    
+    [_epGrid reloadData];
+    [self resetHideTimer];
+}
+
+- (void)updatePlayIcons:(BOOL)playing {
+    UIImage *ico = [self iconWithType:(playing ? 2 : 1) size:56];
+    [self.playPauseBtn setImage:ico forState:UIControlStateNormal];
+}
+
+- (void)enterPiP {
+    _isPiP = YES;
+    _drawerView.hidden = YES;
+    _overlayView.hidden = YES;
+    
+    CGRect pBounds = self.parentViewController.view.bounds;
+    CGFloat pw = MIN(310, pBounds.size.width * 0.42);
+    CGFloat ph = pw * 9.0 / 16.0;
+
+    [UIView animateWithDuration:0.22 animations:^{
+        self.view.frame = CGRectMake(pBounds.size.width - pw - 16, pBounds.size.height - ph - 16, pw, ph);
+        self.view.layer.cornerRadius = 10;
+        self.view.layer.borderWidth = 1.0;
+        self.view.layer.borderColor = [UIColor colorWithWhite:0.35 alpha:0.8].CGColor;
+    }];
+}
+
+- (void)expandFromPiP {
+    _isPiP = NO;
+    
+    [UIView animateWithDuration:0.22 animations:^{
+        self.view.frame = self.parentViewController.view.bounds;
+        self.view.layer.cornerRadius = 0;
+        self.view.layer.borderWidth = 0;
+    }];
+
+    [self resetHideTimer];
+}
+
+- (void)onBtnTap:(UIButton *)sender {
+    if (sender.tag == 1) { // Close
+        [self enterPiP];
+    } else if (sender.tag == 8) { // Destroy Player & Remove from Parent
+        if (_timeObserver) {
+            [_player removeTimeObserver:_timeObserver];
+            _timeObserver = nil;
+        }
+        
+        [_player pause];
+        [_player replaceCurrentItemWithPlayerItem:nil];
+
+        [self.view removeFromSuperview];
+        [self removeFromParentViewController];
+    } else if (sender.tag == 9) { // Expand from PiP
+        [self expandFromPiP];
+    } else if (sender.tag == 2) { // Prev Episode
+        [self loadEpisodeAtIndex:_currentIndex - 1];
+    } else if (sender.tag == 3) { // Rewind by 10s
+        [self seekBy:-10];
+    } else if (sender.tag == 4) { // Play/Pause
+        if (_player.rate > 0) {
+            [_player pause];
+            [self updatePlayIcons:NO];
+        } else {
+            [_player play];
+            [self updatePlayIcons:YES];
+        }
+    } else if (sender.tag == 5) { // Forward by 10s
+        [self seekBy:10];
+    } else if (sender.tag == 6) { // Next Episode
+        [self loadEpisodeAtIndex:_currentIndex + 1];
+    } else if (sender.tag == 7) {
+        _drawerView.hidden = !_drawerView.hidden;
+        
+        [_epToggleBtn setTitle:(!_drawerView.hidden ? @"✕ Tập" : @"≡ Tập") forState:UIControlStateNormal];
+    }
+    
+    [self resetHideTimer];
+}
+
+- (void)seekBy:(Float64)offset {
+    if (_player.currentItem.status != AVPlayerItemStatusReadyToPlay) return;
+    
+    Float64 cur = CMTimeGetSeconds(_player.currentTime);
+    
+    if (!isnan(cur)) {
+        [_player seekToTime:CMTimeMakeWithSeconds(MAX(0, cur + offset), 1)];
+    }
+}
+
+- (void)sliderTouchDown { _isSeeking = YES; }
+
+- (void)sliderChanged:(UISlider *)s {
+    Float64 dur = CMTimeGetSeconds(_player.currentItem.duration);
+    
+    if (!isnan(dur) && dur > 0) {
+        _curTimeLabel.text = [NSString stringWithFormat:@"%02ld:%02ld", (long)((NSInteger)(s.value * dur)/60), (long)((NSInteger)(s.value * dur)%60)];
+    }
+}
+
+- (void)sliderTouchUp {
+    Float64 dur = CMTimeGetSeconds(_player.currentItem.duration);
+    
+    if (!isnan(dur) && dur > 0) {
+        [_player seekToTime:CMTimeMakeWithSeconds(self.slider.value * dur, 1)
+               completionHandler:^(BOOL f) { _isSeeking = NO; }];
+    } else {
+        _isSeeking = NO;
+    }
+    
+    [self resetHideTimer];
+}
+
+- (void)resetHideTimer {
+    [_hideTimer invalidate];
+    _hideTimer = nil;
+
+    if (!_isPiP && _drawerView.hidden && _player.rate > 0) {
+        _hideTimer = [NSTimer scheduledTimerWithTimeInterval:5.0
+                                                   target:self
+                                                 selector:@selector(onAutoHide)
+                                                 userInfo:nil
+                                                  repeats:NO];
+    }
+}
+
+- (void)onAutoHide {
+    if (_drawerView.hidden && !_isSeeking) {
+        for (UIView *sub in _overlayView.subviews) {
+            sub.hidden = YES;
+        }
+    }
+}
+
+- (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event {
+    if (_isPiP) return;
+
+    BOOL show = _titleLabel.hidden;
+
+    for (UIView *sub in _overlayView.subviews) {
+        if (sub != _drawerView) sub.hidden = !show;
+    }
+
+    if (!show) {
+        _drawerView.hidden = YES;
+        
+        [_epToggleBtn setTitle:@"≡ Tập" forState:UIControlStateNormal];
+    } else {
+        [self resetHideTimer];
+    }
+}
+
+- (NSInteger)collectionView:(UICollectionView *)cv numberOfItemsInSection:(NSInteger)section {
+    return [[self currentEpisodes] count];
+}
+
+- (UICollectionViewCell *)collectionView:(UICollectionView *)cv cellForItemAtIndexPath:(NSIndexPath *)indexPath {
+    UICollectionViewCell *cell = [cv dequeueReusableCellWithReuseIdentifier:@"epCell" forIndexPath:indexPath];
+
+    for (UIView *v in cell.contentView.subviews) [v removeFromSuperview];
+
+    UILabel *lbl = [[UILabel alloc] initWithFrame:cell.contentView.bounds];
+    
+    NSString *name = [[self currentEpisodes] objectAtIndex:indexPath.item][@"name"] ?: @"";
+    
+    lbl.text = ([name.lowercaseString rangeOfString:@"tập"].location == NSNotFound) ? [NSString stringWithFormat:@"Tập %@", name] : name;
+    lbl.textAlignment = NSTextAlignmentCenter;
+    lbl.font = [UIFont boldSystemFontOfSize:11];
+    lbl.textColor = [UIColor whiteColor];
+    lbl.layer.cornerRadius = 15;
+    lbl.clipsToBounds = YES;
+
+    if (indexPath.item == _currentIndex) {
+        lbl.backgroundColor = [UIColor colorWithRed:0.35 green:0.08 blue:0.10 alpha:0.9];
+        lbl.layer.borderWidth = 1.5;
+        lbl.layer.borderColor = [UIColor colorWithRed:0.90 green:0.04 blue:0.08 alpha:1.0].CGColor;
+    } else {
+        lbl.backgroundColor = [UIColor colorWithWhite:0.22 alpha:0.85];
+        lbl.layer.borderWidth = 0;
+    }
+
+    [cell.contentView addSubview:lbl];
+
+    return cell;
+}
+
+- (void)collectionView:(UICollectionView *)cv didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
+    _drawerView.hidden = YES;
+
+    [_epToggleBtn setTitle:@"≡ Tập" forState:UIControlStateNormal];
+
+    [self loadEpisodeAtIndex:indexPath.item];
+}
+
+- (void)onVideoDidFinish:(NSNotification *)note {
+    if (note.object == self.player.currentItem) {
+        if (_currentIndex + 1 < [[self currentEpisodes] count]) {
+            [self loadEpisodeAtIndex:_currentIndex + 1];
+        } else {
+            [self updatePlayIcons:NO];
+        }
+    }
+}
+
+- (void)dealloc {
+    [_hideTimer invalidate];
+
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    
+    if (_player.currentItem) {
+        [_player replaceCurrentItemWithPlayerItem:nil];
+    }
+}
+
+@end
