@@ -84,6 +84,7 @@
     if (self.pipController.isPictureInPictureActive) {
         [self.pipController stopPictureInPicture];
     }
+
 }
 
 - (void)setupPlayer {
@@ -102,6 +103,14 @@
         [weakSelf updateProgressUI];
     }];
 }
+
+
+
+
+
+
+
+
 
 
 - (void)setupDrawerAndPiP {
@@ -208,6 +217,7 @@
 }
 
 
+
 - (UIImage *)circleThumbImageWithDiameter:(CGFloat)diameter {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(diameter, diameter), NO, 0.0);
     CGContextRef ctx = UIGraphicsGetCurrentContext();
@@ -298,7 +308,19 @@
         self.progressSlider.value = cur / dur;
         self.currentTimeLabel.text = [NSString stringWithFormat:@"%02ld:%02ld", (long)(cur/60), (long)((NSInteger)cur%60)];
         self.durationLabel.text = [NSString stringWithFormat:@"%02ld:%02ld", (long)(dur/60), (long)((NSInteger)dur%60)];
+
+
+
+
+
+
+
+
+
+
     }
+
+
 }
 
 - (void)closePlayer {
