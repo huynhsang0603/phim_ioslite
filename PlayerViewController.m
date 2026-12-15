@@ -42,7 +42,8 @@
     [self.view.layer addSublayer:contrastLayer];
 
     [self setupFullUI];
-    [self setupPiPUI];
+    [self setupDrawerAndPiP];
+
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(onVideoDidFinish:)
                                                  name:AVPlayerItemDidPlayToEndTimeNotification
