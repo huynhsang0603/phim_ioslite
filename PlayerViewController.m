@@ -24,7 +24,7 @@ static PlayerViewController *activePipPlayerVC = nil;
 @property (nonatomic, strong) UIView *drawerView;
 @property (nonatomic, strong) UIButton *closeBtn;
 @property (nonatomic, strong) UILabel *titleLabel;
-@property (nonatomic, strong) UILabel *hlsBadge;
+
 @property (nonatomic, strong) UIScrollView *streamScroll;
 @property (nonatomic, strong) UICollectionView *episodeCollectionView;
 
@@ -69,8 +69,8 @@ static PlayerViewController *activePipPlayerVC = nil;
     self.overlayView.frame = self.view.bounds;
     
     self.closeBtn.frame = CGRectMake(16, 16, 38, 38);
-    self.hlsBadge.frame = CGRectMake(w - 145, 19, 130, 32);
-    self.titleLabel.frame = CGRectMake(64, 16, w - 220, 38);
+    
+    self.titleLabel.frame = CGRectMake(64, 16, w -80, 38);
     
     self.centerControlsView.frame = CGRectMake((w - 380)/2.0, (h - 70)/2.0, 380, 70);
     self.drawerView.frame = CGRectMake(15, 62, w - 30, 275);
@@ -156,29 +156,12 @@ static PlayerViewController *activePipPlayerVC = nil;
     self.drawerView.hidden = YES;
     [self.overlayView addSubview:self.drawerView];
     
-    self.streamScroll = [[UIScrollView alloc] init];
+        self.streamScroll = [[UIScrollView alloc] init];
     self.streamScroll.showsHorizontalScrollIndicator = NO;
     [self.drawerView addSubview:self.streamScroll];
+
     
-    CGFloat xOffset = 6;
-    NSArray *safeStreams = [self.streams isKindOfClass:[NSArray class]] ? self.streams : @[];
     
-        UIButton *tabBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-        tabBtn.tag = 1000 + i;
-        [tabBtn setTitle:name forState:UIControlStateNormal];
-        tabBtn.titleLabel.font = [UIFont boldSystemFontOfSize:13];
-        
-        CGFloat btnW = [name sizeWithAttributes:@{NSFontAttributeName: tabBtn.titleLabel.font}].width + 24;
-        tabBtn.frame = CGRectMake(xOffset, 3, btnW, 30);
-        tabBtn.layer.cornerRadius = 15;
-        tabBtn.backgroundColor = (i == self.currentStreamIndex) ? [UIColor colorWithWhite:0.25 alpha:0.9] : [UIColor clearColor];
-        [tabBtn setTitleColor:(i == self.currentStreamIndex ? [UIColor whiteColor] : [UIColor lightGrayColor]) forState:UIControlStateNormal];
-        
-        [tabBtn addTarget:self action:@selector(streamTabTapped:) forControlEvents:UIControlEventTouchUpInside];
-        [self.streamScroll addSubview:tabBtn];
-        xOffset += btnW + 8;
-    }
-    self.streamScroll.contentSize = CGSizeMake(xOffset, 38);
     
     UICollectionViewFlowLayout *layout = [[UICollectionViewFlowLayout alloc] init];
     CGFloat w = MAX(320, self.view.bounds.size.width);
