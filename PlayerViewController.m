@@ -11,7 +11,7 @@
 @property (nonatomic, strong) AVPictureInPictureController *pipController;
 @property (nonatomic, strong) id timeObserver;
 
-@property (nonatomic, copy) NSString *movieTitle;
+
 @property (nonatomic, strong) NSArray<NSDictionary *> *streams;
 @property (nonatomic, strong) NSArray<NSDictionary *> *currentEpisodes;
 @property (nonatomic, assign) NSInteger currentStreamIndex;
@@ -303,8 +303,11 @@
 - (void)closePlayer {
     [self.hideControlsTimer invalidate];
     [self.player pause];
-    [self dismissViewControllerAnimated:YES completion:nil];
+    [self willMoveToParentViewController:nil];
+    [self.view removeFromSuperview];
+    [self removeFromParentViewController];
 }
+
 
 - (void)handleScreenTap:(UITapGestureRecognizer *)gesture {
     CGPoint loc = [gesture locationInView:self.overlayView];
