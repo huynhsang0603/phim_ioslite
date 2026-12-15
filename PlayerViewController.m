@@ -43,7 +43,8 @@
     [self.view.layer addSublayer:contrastLayer];
 
     [self setupFullUI];
-    [self setupPiPUI];
+[self setupDrawerAndPiP];
+
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(onVideoDidFinish:)
                                                  name:AVPlayerItemDidPlayToEndTimeNotification
@@ -470,9 +471,7 @@
     }
 }
 
-- (void)dealloc {
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
-}
+
 
 - (void)dealloc {
     [self.hideTimer invalidate];
