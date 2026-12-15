@@ -6,6 +6,7 @@
 @interface PlayerViewController () <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout>
 
 // --- DỮ LIỆU PHIM & TẬP ---
+@property (nonatomic, assign) NSInteger currentEpisodeIndex;
 
 @property (nonatomic, copy) NSString *currentPlayingURL;
 @property (nonatomic, assign) NSInteger saveTickCounter;
@@ -328,19 +329,6 @@
     [self.speedBtn addTarget:self action:@selector(speedTapped) forControlEvents:UIControlEventTouchUpInside];
     [self.topBar addSubview:self.speedBtn];
     
-    // Nhãn HLS (bỏ quảng cáo)
-    self.hlsBadgeLabel = [[UILabel alloc] initWithFrame:CGRectMake(rightEdge - 56 - 158, 16, 150, 34)];
-    self.hlsBadgeLabel.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
-    self.hlsBadgeLabel.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.85];
-    self.hlsBadgeLabel.layer.cornerRadius = 17;
-    self.hlsBadgeLabel.layer.masksToBounds = YES;
-    self.hlsBadgeLabel.layer.borderWidth = 1.0;
-    self.hlsBadgeLabel.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.2].CGColor;
-    self.hlsBadgeLabel.text = @"HLS (bỏ quảng cáo)";
-    self.hlsBadgeLabel.textColor = [UIColor whiteColor];
-    self.hlsBadgeLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
-    self.hlsBadgeLabel.textAlignment = NSTextAlignmentCenter;
-    [self.topBar addSubview:self.hlsBadgeLabel];
     
     // Tiêu đề phim
     self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(110, 14, self.hlsBadgeLabel.frame.origin.x - 120, 38)];
@@ -927,9 +915,7 @@ static PlayerViewController *sActivePiPPlayer = nil; // Giữ trình phát sốn
     } else {
         self.isSeeking = NO;
     }
-}
 
-Phần 4B-1: Lưới tập 7 cột viên thuốc (UICollectionView)
 // =========================================================================
 // [KHU VỰC 6]: LƯỚI TẬP 7 CỘT VIÊN THUỐC
 // =========================================================================
@@ -987,7 +973,7 @@ Phần 4B-1: Lưới tập 7 cột viên thuốc (UICollectionView)
 - (void)collectionView:(UICollectionView *)collectionView didSelectItemAtIndexPath:(NSIndexPath *)indexPath {
     [self loadEpisodeAtIndex:indexPath.item];
 }
-Phần 4B-2: Lưu vị trí xem dở & Các hàm hỗ trợ cuối file
+
 // =========================================================================
 // [KHU VỰC 7]: LƯU VỊ TRÍ XEM DỞ & HÀM HỖ TRỢ
 // =========================================================================
