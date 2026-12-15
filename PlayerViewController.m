@@ -302,7 +302,8 @@
     CGFloat h = self.view.bounds.size.height;
     CGFloat drawerW = w - 32;
     NSInteger cols = MAX(1, (NSInteger)((drawerW - 8) / 70.0));
-    NSInteger rows = MAX(1, (count + cols - 1) / cols);
+    NSInteger rows = MAX(1, (NSInteger)ceil((double)count / (double)cols));
+
     CGFloat neededH = 44 + rows * 40 + 12;
     CGFloat maxH = h * 0.58;
     CGFloat finalH = MIN(neededH, maxH);
