@@ -1041,6 +1041,8 @@ if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
     [self saveCurrentPlaybackProgress];
     [self playEpisodeAtIndex:indexPath.item];
 }
+#pragma mark - Vẽ Icon & Xử lý Cụm 5 Nút Trung Tâm
+
 - (UIImage *)renderSharpGlyph:(NSInteger)kind dim:(CGFloat)dim {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(dim, dim), NO, 0.0);
     CGContextRef g = UIGraphicsGetCurrentContext();
@@ -1072,6 +1074,7 @@ if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
     UIGraphicsEndImageContext();
     return out;
 }
+
 - (UIButton *)buildCenterGlyphBtn:(NSInteger)kind dim:(CGFloat)dim badge:(NSString *)badge sel:(SEL)sel {
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeCustom];
     btn.frame = CGRectMake(0, 0, dim, dim);
@@ -1080,12 +1083,54 @@ if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
     [btn setImage:[self renderSharpGlyph:kind dim:dim] forState:UIControlStateNormal];
     if (badge.length > 0) {
         UILabel *num = [[UILabel alloc] initWithFrame:btn.bounds];
-        num.text = badge; num.textColor = [UIColor whiteColor];
-        num.font = [UIFont boldSystemFontOfSize:9.5]; num.textAlignment = NSTextAlignmentCenter;
+        num.text = badge;
+        num.textColor = [UIColor whiteColor];
+        num.font = [UIFont boldSystemFontOfSize:9.5];
+        num.textAlignment = NSTextAlignmentCenter;
         [btn addSubview:num];
     }
     [btn addTarget:self action:sel forControlEvents:UIControlEventTouchUpInside];
     return btn;
+}
+
+- (void)handlePrevEpisode {
+    if (self.currentEpisodes.count == 0) return;
+    NSInteger prevIndex = self.currentEpisodeIndex - 1;
+    if (prevIndex < 0) return;
+    [self saveCurrentPlaybackProgress];
+    [self playEpisodeAtIndex:prevIndex];
+}
+
+- (void)handleNextEpisode {
+    if (self.currentEpisodes.count == 0) return;
+    NSInteger nextIndex = self.currentEpisodeIndex + 1;
+    if (nextIndex >= self.currentEpisodes.count) return;
+    [self saveCurrentPlaybackProgress];
+    [self playEpisodeAtIndex:nextIndex];
+}
+
+- (void)handleRewind10 {
+    if (!self.player || !self.player.currentItem) return;
+    CMTime currentTime = self.player.currentTime;
+    if (CMTIME_IS_INVALID(currentTime)) return;
+    Float64 currentSeconds = CMTimeGetSeconds(currentTime);
+    if (!isfinite(currentSeconds)) return;
+    Float64 targetSeconds = MAX(0.0, currentSeconds - 10.0);
+    [self.player seekToTime:CMTimeMakeWithSeconds(targetSeconds, NSEC_PER_SEC) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+}
+
+- (void)handleForward10 {
+    if (!self.player || !self.player.currentItem) return;
+    CMTime currentTime = self.player.currentTime;
+    CMTime duration = self.player.currentItem.duration;
+    if (CMTIME_IS_INVALID(currentTime) || CMTIME_IS_INVALID(duration) || CMTIME_IS_INDEFINITE(duration)) return;
+    Float64 currentSeconds = CMTimeGetSeconds(currentTime);
+    Float64 totalSeconds = CMTimeGetSeconds(duration);
+    if (!isfinite(currentSeconds) || !isfinite(totalSeconds) || totalSeconds <= 1.0) return;
+    Float64 targetSeconds = MIN(totalSeconds - 0.5, currentSeconds + 10.0);
+    if (targetSeconds > currentSeconds) {
+        [self.player seekToTime:CMTimeMakeWithSeconds(targetSeconds, NSEC_PER_SEC) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+    }
 }
 
 @end
