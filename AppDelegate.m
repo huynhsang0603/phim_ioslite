@@ -2,8 +2,10 @@
 #import <WebKit/WebKit.h>
 #import "PlayerViewController.h"
 @interface AppDelegate () <WKNavigationDelegate, WKUIDelegate>
+@property (strong, nonatomic) WKWebView *webView;
 @property (strong, nonatomic) PlayerViewController *activePlayer;
 @end
+
 
 @implementation AppDelegate
 
