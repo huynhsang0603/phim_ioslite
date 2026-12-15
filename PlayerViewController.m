@@ -395,7 +395,7 @@
     [self resetHideTimer];
 }
 
-}
+
 
 - (void)onBtnTap:(UIButton *)sender {
     if (sender.tag == 1) { [self enterPiP]; }
@@ -510,5 +510,5 @@
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 
-
+}
 @end
