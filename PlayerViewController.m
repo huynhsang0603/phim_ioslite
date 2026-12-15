@@ -125,26 +125,28 @@
     [self.overlayView addGestureRecognizer:tap];
     [self.view addSubview:self.overlayView];
 
-    UIButton *closeBtn = [self makeIconBtn:0 size:32 tag:1 subText:@"✕"];
-    closeBtn.frame = CGRectMake(16, 16, 32, 32);
+    UIButton *closeBtn = [UIButton buttonWithType:UIButtonTypeCustom];
+    closeBtn.frame = CGRectMake(16, 14, 40, 40);
+    closeBtn.layer.cornerRadius = 20;
+    closeBtn.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.65];
+    closeBtn.layer.borderWidth = 1.0;
+    closeBtn.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.22].CGColor;
+    [closeBtn setTitle:@"✕" forState:UIControlStateNormal];
+    [closeBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    closeBtn.titleLabel.font = [UIFont boldSystemFontOfSize:17];
+    closeBtn.tag = 1;
+    [closeBtn addTarget:self action:@selector(onBtnTap:) forControlEvents:UIControlEventTouchUpInside];
     [self.overlayView addSubview:closeBtn];
 
-    self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(58, 16, self.view.bounds.size.width - 200, 32)];
+    self.titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(66, 14, self.view.bounds.size.width - 82, 40)];
     self.titleLabel.textColor = [UIColor whiteColor];
-    self.titleLabel.font = [UIFont boldSystemFontOfSize:14];
+    self.titleLabel.font = [UIFont boldSystemFontOfSize:15];
     self.titleLabel.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [self.overlayView addSubview:self.titleLabel];
 
-    self.hlsLabel = [[UILabel alloc] initWithFrame:CGRectMake(self.view.bounds.size.width - 135, 19, 118, 26)];
-    self.hlsLabel.text = @"HLS (bỏ quảng cáo)";
-    self.hlsLabel.textColor = [UIColor whiteColor];
-    self.hlsLabel.font = [UIFont boldSystemFontOfSize:11];
-    self.hlsLabel.textAlignment = NSTextAlignmentCenter;
-    self.hlsLabel.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.85];
-    self.hlsLabel.layer.cornerRadius = 13;
-    self.hlsLabel.clipsToBounds = YES;
-    self.hlsLabel.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
-    [self.overlayView addSubview:self.hlsLabel];
+
+    
+    
 
     CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
     UIView *cBox = [[UIView alloc] initWithFrame:CGRectMake((w - 310)/2, (h - 56)/2, 310, 56)];
@@ -158,47 +160,63 @@
     UIButton *nextB = [self makeIconBtn:4 size:40 tag:6 subText:nil]; nextB.frame = CGRectMake(270, 8, 40, 40);
     [cBox addSubview:prevB]; [cBox addSubview:rwB]; [cBox addSubview:self.playPauseBtn]; [cBox addSubview:ffB]; [cBox addSubview:nextB];
 
-    UIView *botBox = [[UIView alloc] initWithFrame:CGRectMake(16, h - 42, w - 32, 32)];
+       // Khung viên thuốc tối thống nhất ở cạnh dưới
+    UIView *botBox = [[UIView alloc] initWithFrame:CGRectMake(16, h - 50, w - 32, 38)];
+    botBox.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.82];
+    botBox.layer.cornerRadius = 19;
+    botBox.layer.borderWidth = 0.8;
+    botBox.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.15].CGColor;
     botBox.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
     [self.overlayView addSubview:botBox];
 
-    self.curTimeLabel = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 46, 32)];
-    self.curTimeLabel.text = @"00:00"; self.curTimeLabel.textColor = [UIColor whiteColor]; self.curTimeLabel.font = [UIFont systemFontOfSize:11];
+    CGFloat bw = botBox.bounds.size.width;
+
+    self.curTimeLabel = [[UILabel alloc] initWithFrame:CGRectMake(14, 0, 44, 38)];
+    self.curTimeLabel.text = @"00:00";
+    self.curTimeLabel.textColor = [UIColor whiteColor];
+    self.curTimeLabel.font = [UIFont boldSystemFontOfSize:12];
     [botBox addSubview:self.curTimeLabel];
 
-    self.slider = [[UISlider alloc] initWithFrame:CGRectMake(48, 1, w - 208, 30)];
+    self.slider = [[UISlider alloc] initWithFrame:CGRectMake(62, 4, bw - 210, 30)];
     self.slider.minimumTrackTintColor = [UIColor colorWithRed:0.90 green:0.04 blue:0.08 alpha:1.0];
-
+    self.slider.maximumTrackTintColor = [UIColor colorWithWhite:1.0 alpha:0.25];
     self.slider.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [self.slider addTarget:self action:@selector(sliderChanged:) forControlEvents:UIControlEventValueChanged];
     [self.slider addTarget:self action:@selector(sliderTouchDown) forControlEvents:UIControlEventTouchDown];
     [self.slider addTarget:self action:@selector(sliderTouchUp) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside];
     [botBox addSubview:self.slider];
 
-    self.durTimeLabel = [[UILabel alloc] initWithFrame:CGRectMake(w - 154, 0, 46, 32)];
-    self.durTimeLabel.text = @"00:00"; self.durTimeLabel.textColor = [UIColor whiteColor]; self.durTimeLabel.font = [UIFont systemFontOfSize:11];
+    self.durTimeLabel = [[UILabel alloc] initWithFrame:CGRectMake(bw - 142, 0, 44, 38)];
+    self.durTimeLabel.text = @"00:00";
+    self.durTimeLabel.textColor = [UIColor whiteColor];
+    self.durTimeLabel.font = [UIFont boldSystemFontOfSize:12];
+    self.durTimeLabel.textAlignment = NSTextAlignmentRight;
     self.durTimeLabel.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
     [botBox addSubview:self.durTimeLabel];
 
     self.epToggleBtn = [UIButton buttonWithType:UIButtonTypeCustom];
-    self.epToggleBtn.frame = CGRectMake(w - 102, 2, 70, 28);
-    self.epToggleBtn.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.85];
-    self.epToggleBtn.layer.cornerRadius = 6;
+    self.epToggleBtn.frame = CGRectMake(bw - 90, 4, 82, 30);
+    self.epToggleBtn.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.12];
+    self.epToggleBtn.layer.cornerRadius = 15;
     [self.epToggleBtn setTitle:@"≡ Tập" forState:UIControlStateNormal];
-    self.epToggleBtn.titleLabel.font = [UIFont boldSystemFontOfSize:12];
+    self.epToggleBtn.titleLabel.font = [UIFont boldSystemFontOfSize:13];
     self.epToggleBtn.tag = 7;
     self.epToggleBtn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
     [self.epToggleBtn addTarget:self action:@selector(onBtnTap:) forControlEvents:UIControlEventTouchUpInside];
     [botBox addSubview:self.epToggleBtn];
+
 }
 - (void)setupDrawerAndPiP {
     CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
-    self.drawerView = [[UIView alloc] initWithFrame:CGRectMake(16, 56, w - 32, h - 108)];
-    self.drawerView.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.92];
+    self.drawerView = [[UIView alloc] initWithFrame:CGRectMake(16, 56, w - 32, 120)];
+    self.drawerView.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.45];
+    self.drawerView.layer.borderWidth = 0.8;
+    self.drawerView.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.22].CGColor;
     self.drawerView.layer.cornerRadius = 10;
     self.drawerView.hidden = YES;
-    self.drawerView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.drawerView.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [self.overlayView addSubview:self.drawerView];
+
 
     self.serverScroll = [[UIScrollView alloc] initWithFrame:CGRectMake(8, 6, self.drawerView.bounds.size.width - 16, 34)];
     self.serverScroll.showsHorizontalScrollIndicator = NO;
@@ -274,10 +292,25 @@
     }
     self.serverScroll.contentSize = CGSizeMake(x, 32);
 }
+- (void)resizeDrawerToFit {
+    NSInteger count = [self currentEpisodes].count;
+    CGFloat w = self.view.bounds.size.width;
+    CGFloat h = self.view.bounds.size.height;
+    CGFloat drawerW = w - 32;
+    NSInteger cols = MAX(1, (NSInteger)((drawerW - 8) / 70.0));
+    NSInteger rows = MAX(1, (count + cols - 1) / cols);
+    CGFloat neededH = 44 + rows * 40 + 12;
+    CGFloat maxH = h * 0.58;
+    CGFloat finalH = MIN(neededH, maxH);
+    // Đặt bảng nằm sát ngay phía trên thanh điều khiển dưới đáy màn hình
+    self.drawerView.frame = CGRectMake(16, h - 48 - finalH, drawerW, finalH);
+    self.epGrid.frame = CGRectMake(0, 44, drawerW, finalH - 44);
+}
 
 - (void)onServerTap:(UIButton *)sender {
     self.currentServerIndex = sender.tag - 100;
     [self rebuildServerTabs];
+    [self resizeDrawerToFit];
     [self loadEpisodeAtIndex:self.currentIndex];
 }
 
@@ -373,6 +406,7 @@
     } else if (sender.tag == 5) { [self seekBy:10]; }
     else if (sender.tag == 6) { [self loadEpisodeAtIndex:self.currentIndex + 1]; }
     else if (sender.tag == 7) {
+        [self resizeDrawerToFit];
         self.drawerView.hidden = !self.drawerView.hidden;
         [self.epToggleBtn setTitle:(self.drawerView.hidden ? @"≡ Tập" : @"✕ Tập") forState:UIControlStateNormal];
     }
