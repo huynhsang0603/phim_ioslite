@@ -937,5 +937,37 @@ static PlayerViewController *sActivePiPPlayer = nil; // Giữ trình phát sốn
     }
 }
 
+// =========================================================================
+// [KHU VỰC 8]: HÀM GIAO TIẾP VỚI MÀN HÌNH CHI TIẾT PHIM (TỪ PlayerViewController.h)
+// =========================================================================
+- (void)loadNewPayload:(NSDictionary *)dict {
+    if (!dict) return;
+    if (dict[@"title"]) self.movieTitle = dict[@"title"];
+    if (dict[@"movieTitle"]) self.movieTitle = dict[@"movieTitle"];
+    if (dict[@"servers"]) self.servers = dict[@"servers"];
+    if (dict[@"serverIndex"]) self.currentServerIndex = [dict[@"serverIndex"] integerValue];
+    if (dict[@"currentServerIndex"]) self.currentServerIndex = [dict[@"currentServerIndex"] integerValue];
+    if (dict[@"episodeIndex"]) self.currentEpisodeIndex = [dict[@"episodeIndex"] integerValue];
+    if (dict[@"currentEpisodeIndex"]) self.currentEpisodeIndex = [dict[@"currentEpisodeIndex"] integerValue];
+    
+    if (self.servers.count > 0) {
+        self.currentServerIndex = MAX(0, MIN(self.currentServerIndex, (NSInteger)self.servers.count - 1));
+    } else {
+        self.currentServerIndex = 0;
+    }
+    self.currentEpisodeIndex = MAX(0, self.currentEpisodeIndex);
+    
+    [self rebuildServerTabs];
+    if (self.servers.count > 0) {
+        [self loadEpisodeAtIndex:self.currentEpisodeIndex];
+    }
+}
+
+- (void)expandFromPiP {
+    if (self.isPiPMode) {
+        [self togglePiPMode];
+    }
+}
+
 @end
 
