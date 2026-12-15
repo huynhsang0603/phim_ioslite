@@ -33,6 +33,14 @@
     self.playerLayer = [AVPlayerLayer playerLayerWithPlayer:self.player];
     self.playerLayer.videoGravity = AVLayerVideoGravityResizeAspect;
     [self.view.layer addSublayer:self.playerLayer];
+        // Lớp phủ tăng độ tương phản & chiều sâu màu sắc (Siêu nhẹ, không tốn RAM)
+    CALayer *contrastLayer = [CALayer layer];
+    contrastLayer.frame = self.view.bounds;
+    contrastLayer.backgroundColor = [UIColor colorWithWhite:0.5 alpha:0.12].CGColor;
+    contrastLayer.compositingFilter = @"overlayBlendMode";
+    contrastLayer.name = @"contrastOverlay";
+    [self.view.layer addSublayer:contrastLayer];
+
     [self setupFullUI];
     [self setupPiPUI];
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -45,6 +53,10 @@
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     self.playerLayer.frame = self.view.bounds;
+        for (CALayer *layer in self.view.layer.sublayers) {
+        if ([layer.name isEqualToString:@"contrastOverlay"]) layer.frame = self.view.bounds;
+    }
+
     self.overlayView.frame = self.view.bounds;
     self.pipOverlay.frame = self.view.bounds;
 }
