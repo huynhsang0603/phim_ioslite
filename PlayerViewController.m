@@ -6,9 +6,7 @@
 @interface PlayerViewController () <UICollectionViewDataSource, UICollectionViewDelegateFlowLayout>
 
 // --- DỮ LIỆU PHIM & TẬP ---
-@property (nonatomic, strong) NSArray<NSDictionary *> *servers;
-@property (nonatomic, assign) NSInteger currentServerIndex;
-@property (nonatomic, assign) NSInteger currentEpisodeIndex;
+
 @property (nonatomic, copy) NSString *currentPlayingURL;
 @property (nonatomic, assign) NSInteger saveTickCounter;
 
@@ -73,16 +71,12 @@
     [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:nil];
     [[AVAudioSession sharedInstance] setActive:YES error:nil];
     
-    if (self.serverList.count > 0) {
-        self.servers = self.serverList;
-    } else if (self.episodes.count > 0) {
-        self.servers = @[@{@"server_name": @"Vietsub", @"server_data": self.episodes}];
+        if (self.servers.count > 0) {
+        self.currentServerIndex = MAX(0, MIN(self.currentServerIndex, (NSInteger)self.servers.count - 1));
     } else {
-        self.servers = @[];
+        self.currentServerIndex = 0;
     }
-    
-    self.currentServerIndex = MAX(0, MIN(self.initialServerIndex, (NSInteger)self.servers.count - 1));
-    self.currentEpisodeIndex = MAX(0, self.initialEpisodeIndex);
+    self.currentEpisodeIndex = MAX(0, self.currentEpisodeIndex);
     
     [self setupPlayerView];
     [self setupControlsUI];
@@ -91,8 +85,10 @@
     
     if (self.servers.count > 0) {
         [self loadEpisodeAtIndex:self.currentEpisodeIndex];
-    } else if (self.videoURL.length > 0) {
-        [self playStreamURL:self.videoURL];
+    }
+    
+    [self scheduleAutoHideControls];
+
     }
     
     [self scheduleAutoHideControls];
@@ -150,12 +146,7 @@
 // =========================================================================
 // [KHU VỰC 2]: GIAO DIỆN ĐIỀU KHIỂN
 // =========================================================================
-- (void)setupControlsUI {
-    self.controlsOverlay = [[UIView alloc] initWithFrame:self.view.bounds];
-    self.controlsOverlay.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    self.controlsOverlay.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.25];
-    [self.view addSubview:self.controlsOverlay];
-    
+
     // 2A. THANH TRÊN CÙNG (TOP BAR)
     self.topBar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 64)];
     self.topBar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
@@ -675,7 +666,9 @@ static PlayerViewController *sActivePiPPlayer = nil; // Giữ trình phát sốn
         [self.playPauseBtn setTitle:@"▶" forState:UIControlStateNormal];
     }
 }
-//Phần 4A-1: Cử chỉ chạm/kéo & Chế độ PiP nổi trên UIWindow
+
+
+
 // =========================================================================
 // [KHU VỰC 5]: SỰ KIỆN NÚT BẤM & CHẾ ĐỘ PiP NỔI TRÊN TOÀN ỨNG DỤNG
 // =========================================================================
@@ -805,7 +798,7 @@ static PlayerViewController *sActivePiPPlayer = nil; // Giữ trình phát sốn
     }
 }
 
-//Phần 4A-2: Sự kiện bấm các nút điều khiển & Thanh trượt tua thời gian
+// Phần 4A-2: Sự kiện bấm các nút điều khiển & Thanh trượt tua thời gian
 
 - (void)scheduleAutoHideControls {
     [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(autoHideControls) object:nil];
