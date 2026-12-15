@@ -211,7 +211,7 @@
 
 }
 - (void)setupDrawerAndPiP {
-    CGFloat w = self.view.bounds.size.width
+    CGFloat w = self.view.bounds.size.width;
     self.drawerView = [[UIView alloc] initWithFrame:CGRectMake(16, 56, w - 32, 120)];
     self.drawerView.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.45];
     self.drawerView.layer.borderWidth = 0.8;
@@ -509,6 +509,6 @@
 
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-}
+
 
 @end
