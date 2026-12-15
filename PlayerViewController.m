@@ -34,7 +34,7 @@
     self.playerLayer.videoGravity = AVLayerVideoGravityResizeAspect;
     [self.view.layer addSublayer:self.playerLayer];
     [self setupFullUI];
-    [self setupPiPUI];
+ 
     [self setupDrawerAndPiP];
 
 }
@@ -167,7 +167,7 @@ UIGraphicsEndImageContext();
     self.epToggleBtn.backgroundColor = [UIColor colorWithWhite:0.15 alpha:0.85];
     self.epToggleBtn.layer.cornerRadius = 6;
     [self.epToggleBtn setTitle:@"≡ Tập" forState:UIControlStateNormal];
-    self.epToggleBtn.titleLabel.font = [UIFont boldSystemFontOfSize:12];
+    self.epToggleBtn.titleLabel.font = [UIFont boldSystemFontOfSize:15];
     self.epToggleBtn.tag = 7;
     self.epToggleBtn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
     [self.epToggleBtn addTarget:self action:@selector(onBtnTap:) forControlEvents:UIControlEventTouchUpInside];
