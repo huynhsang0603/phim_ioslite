@@ -148,7 +148,8 @@
     
     
 
-    CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+    CGFloat w = self.view.bounds.size.width;
+
     UIView *cBox = [[UIView alloc] initWithFrame:CGRectMake((w - 310)/2, (h - 56)/2, 310, 56)];
     cBox.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
     [self.overlayView addSubview:cBox];
