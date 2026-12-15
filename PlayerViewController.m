@@ -21,6 +21,8 @@
 @property (nonatomic, strong) id timeObserver;
 @property (nonatomic, assign) BOOL isSeeking;
 @property (nonatomic, assign) BOOL isPiP;
+@property (nonatomic, strong) NSTimer *hideTimer;
+
 @end
 
 @implementation PlayerViewController
@@ -148,7 +150,8 @@
     
     
 
-    CGFloat w = self.view.bounds.size.width;
+   CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+
 
     UIView *cBox = [[UIView alloc] initWithFrame:CGRectMake((w - 310)/2, (h - 56)/2, 310, 56)];
     cBox.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
@@ -208,7 +211,7 @@
 
 }
 - (void)setupDrawerAndPiP {
-    CGFloat w = self.view.bounds.size.width, h = self.view.bounds.size.height;
+    CGFloat w = self.view.bounds.size.width
     self.drawerView = [[UIView alloc] initWithFrame:CGRectMake(16, 56, w - 32, 120)];
     self.drawerView.backgroundColor = [UIColor colorWithWhite:0.0 alpha:0.45];
     self.drawerView.layer.borderWidth = 0.8;
@@ -355,6 +358,7 @@
         }
     }];
     [self.epGrid reloadData];
+    [self resetHideTimer];
 }
 - (void)updatePlayIcons:(BOOL)playing {
     UIImage *ico = [self iconWithType:(playing ? 2 : 1) size:56];
@@ -388,6 +392,9 @@
         self.view.layer.cornerRadius = 0;
         self.view.layer.borderWidth = 0;
     }];
+    [self resetHideTimer];
+}
+
 }
 
 - (void)onBtnTap:(UIButton *)sender {
@@ -411,6 +418,7 @@
         self.drawerView.hidden = !self.drawerView.hidden;
         [self.epToggleBtn setTitle:(self.drawerView.hidden ? @"≡ Tập" : @"✕ Tập") forState:UIControlStateNormal];
     }
+    [self resetHideTimer];
 }
 
 - (void)seekBy:(Float64)offset {
@@ -428,13 +436,37 @@
     if (!isnan(dur) && dur > 0) {
         [self.player seekToTime:CMTimeMakeWithSeconds(self.slider.value * dur, 1) completionHandler:^(BOOL f) { self.isSeeking = NO; }];
     } else { self.isSeeking = NO; }
+    [self resetHideTimer];
 }
 
-- (void)toggleOverlay {
-    BOOL hide = !self.titleLabel.hidden;
-    for (UIView *v in self.overlayView.subviews) { if (v != self.drawerView) v.hidden = hide; }
-    if (hide) { self.drawerView.hidden = YES; [self.epToggleBtn setTitle:@"≡ Tập" forState:UIControlStateNormal]; }
+- (void)resetHideTimer {
+    [self.hideTimer invalidate];
+    self.hideTimer = nil;
+    if (self.isPiP || !self.drawerView.hidden || self.isSeeking || self.player.rate == 0) return;
+    self.hideTimer = [NSTimer scheduledTimerWithTimeInterval:5.0 target:self selector:@selector(autoHideOverlay) userInfo:nil repeats:NO];
 }
+
+- (void)autoHideOverlay {
+    if (!self.drawerView.hidden || self.isSeeking || self.player.rate == 0) return;
+    [UIView animateWithDuration:0.25 animations:^{
+        self.overlayView.alpha = 0.0;
+    }];
+}
+
+
+- (void)toggleOverlay {
+    BOOL isHidden = (self.overlayView.alpha < 0.5);
+    if (isHidden) {
+        [UIView animateWithDuration:0.2 animations:^{ self.overlayView.alpha = 1.0; }];
+        [self resetHideTimer];
+    } else {
+        [self.hideTimer invalidate];
+        self.drawerView.hidden = YES;
+        [self.epToggleBtn setTitle:@"≡ Tập" forState:UIControlStateNormal];
+        [UIView animateWithDuration:0.2 animations:^{ self.overlayView.alpha = 0.0; }];
+    }
+}
+
 
 - (NSInteger)collectionView:(UICollectionView *)cv numberOfItemsInSection:(NSInteger)sec { return [self currentEpisodes].count; }
 - (UICollectionViewCell *)collectionView:(UICollectionView *)cv cellForItemAtIndexPath:(NSIndexPath *)ip {
