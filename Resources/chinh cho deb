@@ -1,0 +1,1006 @@
+// phan 1 Backend Cloudflare Worker (Icon, Proxy ảnh, API & M3U8)
+export default {
+  async fetch(request) {
+    const url = new URL(request.url);
+
+     // 1. Icon SVG 3D chuẩn W3C
+    if (url.pathname === "/icon.svg") {
+      const svg = '<svg xmlns="http://w3.org" width="180" height="180" viewBox="0 0 180 180"><defs><radialGradient id="r1" cx="50%" cy="25%" r="75%"><stop offset="0%" stop-color="#ff5e5e"/><stop offset="50%" stop-color="#e50914"/><stop offset="100%" stop-color="#7a0006"/></radialGradient><radialGradient id="r2" cx="45%" cy="30%" r="70%"><stop offset="0%" stop-color="#ff3b2f"/><stop offset="65%" stop-color="#d9000d"/><stop offset="100%" stop-color="#6b0005"/></radialGradient><linearGradient id="g1" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#ffffff" stop-opacity="0.55"/><stop offset="100%" stop-color="#ffffff" stop-opacity="0"/></linearGradient><linearGradient id="p1" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#ffffff"/><stop offset="65%" stop-color="#efefef"/><stop offset="100%" stop-color="#c4c4c4"/></linearGradient></defs><rect width="180" height="180" fill="#141414"/><circle cx="90" cy="90" r="80" fill="url(#r1)"/><circle cx="90" cy="90" r="71" fill="#520004"/><circle cx="90" cy="90" r="69" fill="url(#r2)"/><path d="M 27,68 A 69,69 0 0,1 153,68 Q 90,94 27,68 Z" fill="url(#g1)"/><polygon points="73,53 128,90 73,127" fill="#3d0003" opacity="0.7" transform="translate(3, 5)"/><polygon points="72,52 127,90 72,128" fill="#b0b0b0" transform="translate(1, 2)"/><polygon points="72,52 127,90 72,128" fill="url(#p1)" stroke="#ffffff" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+      return new Response(svg, {
+        headers: { "Content-Type": "image/svg+xml;charset=UTF-8", "Cache-Control": "public, max-age=86400" }
+      });
+    }
+
+            // 2. Xử lý ảnh chuẩn xác: KKPHIM dùng Cloudflare ép WebP -> JPEG; VSMOV tải thẳng JPEG
+    if (url.pathname === "/img") {
+      const imgUrl = url.searchParams.get("u") || "";
+      const src = url.searchParams.get("s") || "kk";
+      if (!imgUrl) return new Response("", { status: 400 });
+
+      const cache = caches.default;
+      const cacheKey = new Request(url.toString(), request);
+      let response = await cache.match(cacheKey);
+
+      if (!response) {
+        try {
+          let res;
+          if (src === "kk") {
+            // KKPHIM: Cloudflare tự tải kèm Referer hợp lệ và ép sang JPEG (Không qua wsrv.nl)
+            res = await fetch(imgUrl, {
+              headers: {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+                "Referer": "https://phimapi.com",
+                "Accept": "image/webp,image/*,*/*;q=0.8"
+              },
+              cf: {
+                image: {
+                  width: 160,
+                  height: 230,
+                  fit: "cover",
+                  format: "jpeg",
+                  quality: 65
+                }
+              }
+            });
+          } else {
+            // VSMOV: Đã là JPEG sẵn -> Tải trực tiếp
+            res = await fetch(imgUrl, {
+              headers: {
+                "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 10_3_3 like Mac OS X) AppleWebKit/603.3.8",
+                "Referer": "https://vsmov.com"
+              }
+            });
+          }
+
+          if (res && res.ok) {
+            const cType = res.headers.get("Content-Type") || "image/jpeg";
+            response = new Response(res.body, {
+              headers: {
+                "Content-Type": cType,
+                "Cache-Control": "public, max-age=2592000"
+              }
+            });
+            await cache.put(cacheKey, response.clone());
+          } else {
+            return new Response("", { status: 404 });
+          }
+        } catch (e) {
+          return new Response("", { status: 502 });
+        }
+      }
+      return response;
+    }
+
+
+
+
+    // 3. Proxy API đa nguồn (KKPhim & VSMOV)
+    if (url.pathname === "/api") {
+      const path = url.searchParams.get("path") || "";
+      const src = url.searchParams.get("s") || "kk";
+      const baseDomain = (src === "vs") ? "https://vsmov.com" : "https://phimapi.com";
+
+      try {
+        const res = await fetch(baseDomain + path, {
+          headers: { "User-Agent": "Mozilla/5.0", "Accept": "application/json" }
+        });
+        const text = await res.text();
+        if (!text || text.trim().charAt(0) === "<") {
+          return new Response(JSON.stringify({ status: false, items: [] }), {
+            headers: { "Content-Type": "application/json;charset=UTF-8" }
+          });
+        }
+        return new Response(text, {
+          headers: {
+            "Content-Type": "application/json;charset=UTF-8",
+            "Access-Control-Allow-Origin": "*"
+          }
+        });
+      } catch (e) {
+        return new Response(JSON.stringify({ status: false, items: [] }), {
+          headers: { "Content-Type": "application/json;charset=UTF-8" }
+        });
+      }
+    }
+
+               // 4. Proxy M3U8 cho luồng phim VSMOV (Vượt Referer & Khóa luồng 1080p cao nhất)
+    if (url.pathname === "/m3u8") {
+      const targetUrl = url.searchParams.get("u") || "";
+      if (!targetUrl) return new Response("", { status: 400 });
+      const refOrigin = url.searchParams.get("o") || new URL(targetUrl).origin;
+
+      try {
+        const res = await fetch(targetUrl, {
+          headers: {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            "Accept": "*/*",
+            "Origin": refOrigin,
+            "Referer": refOrigin + "/"
+          }
+        });
+        if (!res.ok) return new Response("", { status: res.status });
+
+        const contentType = res.headers.get("Content-Type") || "";
+        if (targetUrl.indexOf(".m3u8") !== -1 || contentType.indexOf("mpegurl") !== -1) {
+          let m3u8Text = await res.text();
+          const baseUrl = targetUrl.substring(0, targetUrl.lastIndexOf("/") + 1);
+          const originUrl = new URL(targetUrl).origin;
+          const rawLines = m3u8Text.split("\n");
+          const oParam = "&o=" + encodeURIComponent(refOrigin);
+
+          // Lọc giữ duy nhất luồng có BANDWIDTH cao nhất (1080p) nếu là master playlist
+          if (m3u8Text.indexOf("#EXT-X-STREAM-INF") !== -1) {
+            let bestBw = -1;
+            let bestInfo = "";
+            let bestUri = "";
+            for (let i = 0; i < rawLines.length; i++) {
+              const line = rawLines[i].trim();
+              if (line.indexOf("#EXT-X-STREAM-INF") === 0) {
+                const match = line.match(/BANDWIDTH=(\d+)/);
+                const bw = match ? parseInt(match[1], 10) : 0;
+                const nextUri = (rawLines[i + 1] || "").trim();
+                if (nextUri && nextUri.charAt(0) !== "#" && bw >= bestBw) {
+                  bestBw = bw;
+                  bestInfo = line;
+                  bestUri = nextUri;
+                }
+              }
+            }
+            if (bestUri) {
+              const absBest = bestUri.indexOf("http") === 0 ? bestUri : (bestUri.charAt(0) === "/" ? originUrl + bestUri : baseUrl + bestUri);
+              const proxiedBest = url.origin + "/m3u8?u=" + encodeURIComponent(absBest) + oParam;
+              return new Response("#EXTM3U\n" + bestInfo + "\n" + proxiedBest, {
+                headers: { "Content-Type": "application/vnd.apple.mpegurl", "Access-Control-Allow-Origin": "*" }
+              });
+            }
+          }
+
+          // Trả về danh sách các mảnh video gốc (.png / .ts) để Safari tự tải trực tiếp
+          const lines = rawLines.map(line => {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.charAt(0) === "#") return line;
+            const absLine = trimmed.indexOf("http") === 0 ? trimmed : (trimmed.charAt(0) === "/" ? originUrl + trimmed : baseUrl + trimmed);
+            return absLine.indexOf(".m3u8") !== -1
+              ? (url.origin + "/m3u8?u=" + encodeURIComponent(absLine) + oParam)
+              : absLine;
+          });
+          return new Response(lines.join("\n"), {
+            headers: { "Content-Type": "application/vnd.apple.mpegurl", "Access-Control-Allow-Origin": "*" }
+          });
+        }
+
+        return new Response(res.body, {
+          headers: { "Content-Type": "video/mp2t", "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=86400" }
+        });
+      } catch (e) {
+        return new Response("", { status: 502 });
+      }
+    }
+
+
+  // Phần 2A : Giao diện CSS  (Tối ưu Safari iOS 10)
+      const html = `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="PhimLite">
+  <link rel="apple-touch-icon" sizes="180x180" href="/icon.svg">
+  <title>PhimLite iOS 10</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body { background: #111; color: #eee; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+    body { padding-bottom: 14px; }
+    header {
+      background: #1a1a1a;
+      padding: 8px 10px;
+      border-bottom: 1px solid #333;
+      position: relative;
+      z-index: 100;
+      display: -webkit-flex;
+      display: flex;
+      -webkit-align-items: center;
+      align-items: center;
+      -webkit-justify-content: space-between;
+      justify-content: space-between;
+    }
+    .header-top { overflow: hidden; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; }
+    .brand { font-size: 15px; font-weight: bold; color: #e50914; line-height: 28px; cursor: pointer; }
+    .src-badge { background: #262626; color: #fff; border: 1px solid #444; font-size: 10px; font-weight: bold; padding: 3px 6px; border-radius: 4px; margin-left: 5px; cursor: pointer; }
+    .ram-badge { background: #1f2d24; color: #4cd964; border: 1px solid #2e4d38; font-size: 10px; font-weight: bold; padding: 3px 6px; border-radius: 4px; margin-left: 5px; cursor: pointer; }
+    .search-box { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; }
+    input, button { background: #262626; color: #fff; border: 1px solid #444; padding: 5px 8px; border-radius: 4px; font-size: 13px; outline: none; -webkit-appearance: none; }
+    input { width: 112px; margin-right: 3px; }
+    button.primary { background: #e50914; border-color: #e50914; font-weight: bold; }
+    button.danger { background: #8b0000; border-color: #a50000; color: #fff; }
+
+    #search-suggest {
+      display: none;
+      position: absolute;
+      top: 46px;
+      left: 10px;
+      right: 10px;
+      background: #1f1f1f;
+      border: 1px solid #444;
+      border-radius: 6px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.85);
+      z-index: 120;
+      max-height: 300px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .sug-item { padding: 7px 8px; border-bottom: 1px solid #2c2c2c; overflow: hidden; display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; cursor: pointer; }
+    .sug-img { width: 34px; height: 48px; background: #222; border-radius: 3px; overflow: hidden; margin-right: 8px; flex-shrink: 0; }
+    .sug-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .sug-info { -webkit-flex-grow: 1; flex-grow: 1; overflow: hidden; }
+    .sug-title { font-size: 13px; font-weight: bold; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 3px; }
+    .sug-sub { font-size: 11px; color: #aaa; }
+    .sug-close { text-align: center; padding: 6px; font-size: 12px; color: #ff6b6b; background: #161616; font-weight: bold; cursor: pointer; }
+
+    .cat-row { margin-top: 10px; }
+    .cat-header { padding: 0 8px 4px; font-size: 13px; font-weight: bold; color: #fff; border-left: 3px solid #e50914; margin-left: 8px; overflow: hidden; }
+    .row-scroll { display: block; overflow-x: auto; white-space: nowrap; -webkit-overflow-scrolling: touch; padding: 4px 8px; font-size: 0; }
+    .card { display: inline-block; width: 20.5%; vertical-align: top; margin-right: 6px; white-space: normal; font-size: 11px; cursor: pointer; }
+    .card-inner { background: #1a1a1a; border-radius: 5px; overflow: hidden; border: 1px solid #262626; position: relative; }
+    .card-img { position: relative; width: 100%; padding-top: 138%; background: #222; overflow: hidden; }
+    .card-img img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+    .tag { position: absolute; top: 3px; left: 3px; background: rgba(229, 9, 20, 0.9); color: #fff; font-size: 8px; font-weight: bold; padding: 1px 3px; border-radius: 2px; }
+    .ep-badge { position: absolute; bottom: 3px; right: 3px; background: rgba(0, 0, 0, 0.85); color: #eee; font-size: 8px; padding: 1px 3px; border-radius: 2px; }
+    .progress-bar { position: absolute; bottom: 0; left: 0; right: 0; height: 2px; background: rgba(255,255,255,0.2); }
+    .progress-fill { width: 65%; height: 100%; background: #e50914; }
+    .card-title { padding: 4px; font-size: 10px; font-weight: bold; color: #eee; line-height: 1.25; height: 31px; overflow: hidden; }
+    .row-status { display: inline-block; width: 58px; height: 110px; vertical-align: top; text-align: center; padding-top: 40px; color: #888; font-size: 10px; white-space: normal; }
+
+        #player-view { padding: 12px; }
+    .section-title { margin: 10px 0 6px; font-size: 13px; color: #eee; font-weight: bold; }
+    .dt-top { display: -webkit-flex; display: flex; -webkit-align-items: center; align-items: center; padding: 4px 0 12px; }
+    .dt-back { width: 32px; height: 32px; border-radius: 16px; background: #262626; color: #fff; text-align: center; line-height: 30px; font-weight: bold; font-size: 18px; cursor: pointer; margin-right: 12px; flex-shrink: 0; }
+    .dt-hero { display: -webkit-flex; display: flex; margin-bottom: 14px; }
+    .dt-poster { width: 105px; height: 150px; border-radius: 8px; object-fit: cover; background: #222; margin-right: 14px; flex-shrink: 0; border: 1px solid #333; }
+    .dt-meta { -webkit-flex-grow: 1; flex-grow: 1; overflow: hidden; }
+    .dt-name { font-size: 18px; font-weight: bold; color: #fff; margin-bottom: 4px; }
+    .dt-orig { font-size: 12px; color: #aaa; margin-bottom: 6px; }
+    .dt-tags { font-size: 11px; color: #bbb; line-height: 1.45; }
+    .dt-play-btn { background: #e50914; color: #fff; font-weight: bold; font-size: 14px; text-align: center; padding: 11px; border-radius: 22px; margin-bottom: 10px; cursor: pointer; }
+    .dt-sub-row { display: -webkit-flex; display: flex; margin-bottom: 14px; }
+    .dt-pill { background: #222; color: #eee; border: 1px solid #333; padding: 7px 14px; border-radius: 18px; font-size: 12px; font-weight: bold; margin-right: 8px; cursor: pointer; }
+    .dt-srv-bar { display: -webkit-flex; display: flex; overflow-x: auto; border-bottom: 1px solid #2a2a2a; margin-bottom: 10px; -webkit-overflow-scrolling: touch; }
+    .dt-srv-tab { padding: 8px 14px; font-size: 13px; font-weight: bold; color: #888; white-space: nowrap; cursor: pointer; border-bottom: 2px solid transparent; }
+    .dt-srv-tab.active { color: #fff; border-bottom-color: #e50914; background: rgba(229,9,20,0.14); border-radius: 6px 6px 0 0; }
+    .dt-ep-grid { display: -webkit-flex; display: flex; -webkit-flex-wrap: wrap; flex-wrap: wrap; margin: 0 -4px 12px; }
+    .dt-ep-cell { width: 10%; padding: 4px; box-sizing: border-box; }
+    .dt-ep-pill { background: #1c1c1c; color: #ddd; border: 1px solid #2e2e2e; border-radius: 16px; text-align: center; padding: 7px 0; font-size: 12px; font-weight: bold; cursor: pointer; }
+    .dt-ep-pill.active { background: rgba(229,9,20,0.22); color: #fff; border: 1.5px solid #e50914; }
+    @media (max-width: 600px) { .dt-ep-cell { width: 20%; } }
+
+  </style>
+</head>
+
+
+
+
+<!-- Phần 2B: Khung HTML (Header, Trang chủ, Trình phát) -->
+
+    <body>
+  <header>
+    <div class="header-top">
+      <div class="brand" onclick="buildNuvioCatalogs()">PhimLite</div>
+      <div id="badge-src" class="src-badge" onclick="quickSwitchSource()">KKPHIM</div>
+      <div class="ram-badge" onclick="clearAppCache()">Dọn RAM</div>
+    </div>
+    <div class="search-box">
+      <input type="text" id="search-input" placeholder="Tìm phim..." oninput="onSearchInput()" onkeydown="if(event.keyCode===13) searchMovies()">
+      <button class="primary" onclick="searchMovies()">Tìm</button>
+    </div>
+    <div id="search-suggest"></div>
+  </header>
+
+  <main>
+    <section id="browse-view">
+      <div id="home-continue-wrap" class="cat-row" style="display:none;">
+        <div class="cat-header">
+          <span>Tiếp tục xem</span>
+          <span style="float:right; font-size:11px; color:#ff6b6b; font-weight:normal; cursor:pointer;" onclick="clearAllHistory()">[Xóa lịch sử]</span>
+        </div>
+        <div id="home-continue-row" class="row-scroll"></div>
+      </div>
+      <div id="catalog-container"></div>
+    </section>
+
+    <section id="player-view" style="display: none; padding: 12px;">
+  <div class="dt-top">
+    <div class="dt-back" onclick="closePlayer()">‹</div>
+    <div id="dt-head-title" style="font-size:16px;font-weight:bold;color:#fff;">Chi tiết</div>
+  </div>
+  <div class="dt-hero">
+    <img id="dt-poster" class="dt-poster" src="/icon.svg">
+    <div class="dt-meta">
+      <div id="dt-name" class="dt-name"></div>
+      <div id="dt-orig" class="dt-orig"></div>
+      <div id="dt-tags" class="dt-tags"></div>
+    </div>
+  </div>
+  <div id="dt-play-btn" class="dt-play-btn" onclick="playCurEp()">▶ Xem tiếp</div>
+  <div class="dt-sub-row">
+    <div id="dt-latest-btn" class="dt-pill" onclick="playLastEp()">Mới nhất</div>
+    <div class="dt-pill" onclick="playFirstEp()">Từ tập đầu</div>
+  </div>
+  <div id="dt-srv-bar" class="dt-srv-bar"></div>
+  <div id="dt-ep-count" class="section-title">Danh sách tập</div>
+  <div id="dt-ep-grid" class="dt-ep-grid"></div>
+  <p id="dt-desc" style="font-size:12px;color:#aaa;line-height:1.45;"></p>
+  <div id="related-heading" class="section-title" style="display:none;">PHIM CÙNG THỂ LOẠI:</div>
+  <div id="related-grid" class="row-scroll"></div>
+
+
+
+  </section>
+
+  </main>
+
+
+
+<!--Phần 3A: JavaScript Cấu hình nguồn (SOURCES), Biến & API-->
+
+      <script>
+    var SOURCES = {
+      kk: {
+        name: "KKPHIM",
+        defaultCdn: "https://phimimg.com",
+        searchPath: "/v1/api/tim-kiem?limit=15&keyword=",
+        catPrefix: "/v1/api/the-loai/",
+        tabs: [
+          { title: "Mới Cập Nhật", path: "/v1/api/home?page=" },
+          { title: "Cổ Trang TQ", path: "/v1/api/danh-sach/phim-bo?category=co-trang,tien-hiep&country=trung-quoc&page=" },
+          { title: "Bộ Thuyết Minh", path: "/v1/api/danh-sach/phim-bo?sort_lang=thuyet-minh&country=trung-quoc&page=" },
+          { title: "Bộ Lồng Tiếng", path: "/v1/api/danh-sach/phim-bo?sort_lang=long-tieng&page=" },
+          { title: "Lẻ Thuyết Minh", path: "/v1/api/danh-sach/phim-le?sort_lang=thuyet-minh&page=" },
+          { title: "Hoạt Hình", path: "/v1/api/the-loai/hoat-hinh?limit=15&page=" },
+          { title: "Hồng Kông", path: "/v1/api/quoc-gia/hong-kong?page=" }
+        ]
+      },
+      vs: {
+        name: "VSMOV",
+        defaultCdn: "https://vsmov.com",
+        searchPath: "/api/tim-kiem?limit=15&keyword=",
+        catPrefix: "/api/the-loai/",
+        tabs: [
+          { title: "Mới Cập Nhật", path: "/api/danh-sach/phim-moi-cap-nhat?page=" },
+          { title: "Bộ Chính Kịch", path: "/api/the-loai/chinh-kich?type=series&country=trung-quoc&page=" },
+          { title: "Thuyết Minh", path: "/api/danh-sach/phim-bo?sort_lang=thuyet-minh&page=" },
+          { title: "Cổ Trang TQ", path: "/api/the-loai/co-trang?country=trung-quoc&type=series&page=" },
+          { title: "Hoạt Hình", path: "/api/the-loai/hoat-hinh?page=" },
+          { title: "Hồng Kông", path: "/api/quoc-gia/hong-kong?type=series&page=" }
+        ]
+      }
+    };
+
+    var curSource = "kk";
+    var rowStates = {};
+    var suggestItems = new Array();
+    var relatedItems = new Array();
+    var audioList = new Array();
+    var curGroupIdx = 0;
+    var curSubIdx = 0;
+    var curEpIdx = 0;
+    var playMode = 0;
+    var savedScrollY = 0;
+    var curMovieObj = null;
+    var ramCache = {};
+    var searchTimer = null;
+    var searchXhr = null;
+
+    function initApp() {
+      try {
+        var savedSrc = localStorage.getItem("pl_source");
+        if (savedSrc && SOURCES[savedSrc]) curSource = savedSrc;
+      } catch (e) {}
+      setSource(curSource);
+    }
+
+    function setSource(src) {
+      if (!SOURCES[src]) return;
+      curSource = src;
+      try { localStorage.setItem("pl_source", src); } catch (e) {}
+      document.getElementById("badge-src").innerText = SOURCES[src].name;
+      renderHomeContinue();
+      buildNuvioCatalogs();
+    }
+
+    function quickSwitchSource() {
+      var next = (curSource === "kk") ? "vs" : "kk";
+      setSource(next);
+    }
+
+    function msg(t) {
+      var el = document.getElementById("catalog-container");
+      if (el) el.innerHTML = "<p style='padding:14px;color:#ff6b6b;font-size:13px;'>" + t + "</p>";
+    }
+
+        function api(p, cb, silent) {
+      var cacheKey = "pl_c_" + curSource + "_" + p;
+      if (ramCache[cacheKey]) {
+        cb(ramCache[cacheKey]);
+        return;
+      }
+
+      // 1. Kiểm tra bộ nhớ lưu trữ trên máy (localStorage) còn hạn trong 30 phút
+      try {
+        var savedRaw = localStorage.getItem(cacheKey);
+        if (savedRaw) {
+          var savedObj = JSON.parse(savedRaw);
+          if (savedObj && savedObj.t && (new Date().getTime() - savedObj.t < 1800000)) {
+            ramCache[cacheKey] = savedObj.d;
+            cb(savedObj.d);
+            return;
+          }
+        }
+      } catch (e) {}
+
+      // 2. Nếu chưa có hoặc đã quá 30 phút thì mới tải mới từ Server
+      var x = new XMLHttpRequest();
+      x.open("GET", "/api?s=" + curSource + "&path=" + encodeURIComponent(p), true);
+      x.onreadystatechange = function() {
+        if (x.readyState === 4) {
+          if (x.status === 200) {
+            var raw = x.responseText || "";
+            if (!raw || raw.charAt(0) === "<") {
+              if (!silent) msg("Server đang bận, vui lòng bấm thử lại.");
+              return;
+            }
+            try {
+              var parsed = JSON.parse(raw);
+              var keys = Object.keys(ramCache);
+              if (keys.length >= 15) delete ramCache[keys[0]];
+              ramCache[cacheKey] = parsed;
+
+              // Lưu cache danh sách vào máy (bỏ qua chi tiết phim lẻ để tiết kiệm dung lượng)
+              if (p.indexOf("/phim/") === -1) {
+                try {
+                  localStorage.setItem(cacheKey, JSON.stringify({ t: new Date().getTime(), d: parsed }));
+                } catch (err) {
+                  // Nếu đầy bộ nhớ localStorage trên iOS, tự dọn cache cũ
+                  clearOldStorageCache();
+                }
+              }
+
+              cb(parsed);
+            } catch (e) {
+              if (!silent) msg("Lỗi dữ liệu, vui lòng thử lại.");
+            }
+          } else if (!silent) {
+            msg("Lỗi kết nối (" + x.status + ")");
+          }
+        }
+      };
+      x.send();
+    }
+
+    function clearOldStorageCache() {
+      try {
+        var toRemove = new Array();
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (k && k.indexOf("pl_c_") === 0) toRemove.push(k);
+        }
+        for (var j = 0; j < toRemove.length; j++) {
+          localStorage.removeItem(toRemove[j]);
+        }
+      } catch (e) {}
+    }
+
+    function fixImg(u, cdn, srcOverride) {
+      var s = srcOverride || curSource;
+      if (!u) return "/icon.svg";
+      if (u.indexOf("http") !== 0) {
+        while (u.charAt(0) === "/") u = u.substring(1);
+        if (s === "vs") {
+          if (cdn.indexOf("uploads") === -1 && u.indexOf("uploads") === -1) {
+            u = cdn + "uploads/movies/" + u;
+          } else {
+            u = cdn + u;
+          }
+        } else {
+          var kkCdn = (cdn && cdn.indexOf("phimimg.com") !== -1) ? cdn : "https://phimimg.com";
+          if (kkCdn.charAt(kkCdn.length - 1) !== "/") kkCdn += "/";
+          u = kkCdn + u;
+        }
+      }
+      return "/img?s=" + s + "&u=" + encodeURIComponent(u) + "&v=6";
+    }
+
+
+// Phần 3B: JavaScript Tìm kiếm gợi ý, Chuyển Tab & Lưới phim
+
+        function renderHomeContinue() {
+      var list = getHistory();
+      var wrap = document.getElementById("home-continue-wrap");
+      var row = document.getElementById("home-continue-row");
+      if (!wrap || !row) return;
+      if (!list || list.length === 0) {
+        wrap.style.display = "none";
+        row.innerHTML = "";
+        return;
+      }
+      wrap.style.display = "block";
+      var showList = list.slice(0, 12);
+      var h = "";
+      for (var i = 0; i < showList.length; i++) {
+        var it = showList[i];
+        var srcLabel = SOURCES[it.source] ? SOURCES[it.source].name : "KKPHIM";
+        var epTxt = String(it.epName || "1");
+        if (epTxt.toLowerCase().indexOf("tập") === -1 && epTxt.toLowerCase().indexOf("full") === -1) epTxt = "Tập " + epTxt;
+
+        h += '<div class="card" onclick="resumeHistory(' + i + ')">'
+           +   '<div class="card-inner">'
+           +     '<div class="card-img">'
+           +       '<img src="' + (it.thumb || "/icon.svg") + '">'
+           +       '<span class="tag">' + srcLabel + '</span>'
+           +       '<span class="ep-badge">' + epTxt + '</span>'
+           +       '<div class="progress-bar"><div class="progress-fill"></div></div>'
+           +     '</div>'
+           +     '<div class="card-title">' + it.name + '</div>'
+           +   '</div>'
+           + '</div>';
+      }
+      row.innerHTML = h;
+    }
+
+    function buildNuvioCatalogs() {
+      var tabs = SOURCES[curSource].tabs;
+      var box = document.getElementById("catalog-container");
+      rowStates = {};
+      var h = "";
+
+      for (var i = 0; i < tabs.length; i++) {
+        rowStates[i] = { path: tabs[i].path, page: 1, total: 2, loading: false, items: new Array() };
+        h += '<div class="cat-row">'
+           +   '<div class="cat-header">' + tabs[i].title + '</div>'
+           +   '<div id="row-scroll-' + i + '" class="row-scroll" onscroll="onRowScroll(' + i + ')">'
+           +     '<div style="color:#777;font-size:12px;padding:10px 0;">Đang tải...</div>'
+           +   '</div>'
+           + '</div>';
+      }
+      box.innerHTML = h;
+
+      for (var j = 0; j < tabs.length; j++) {
+        (function(idx) {
+          setTimeout(function() { loadRowPage(idx, false); }, idx * 350);
+        })(j);
+      }
+    }
+
+    function onRowScroll(rowIdx) {
+      var el = document.getElementById("row-scroll-" + rowIdx);
+      var st = rowStates[rowIdx];
+      if (!el || !st || st.loading || st.page >= st.total) return;
+      if (el.scrollLeft + el.clientWidth >= el.scrollWidth - 120) {
+        st.page += 1;
+        loadRowPage(rowIdx, true);
+      }
+    }
+
+    function loadRowPage(rowIdx, append) {
+      var st = rowStates[rowIdx];
+      if (!st) return;
+      st.loading = true;
+
+      api(st.path + st.page, function(r) {
+        st.loading = false;
+        var all = r.items || (r.data && r.data.items) || new Array();
+        var pag = (r.data && r.data.params && r.data.params.pagination) || r.pagination || null;
+        if (pag && pag.totalPages) {
+          st.total = parseInt(pag.totalPages, 10) || 1;
+        } else {
+          st.total = (all.length >= 12) ? (st.page + 1) : st.page;
+        }
+
+        var slice = all.slice(0, 12);
+        if (append && st.items.length >= 24) st.items = st.items.slice(12);
+        st.items = append ? st.items.concat(slice) : slice;
+
+        var cdn = r.pathImage || (r.data && r.data.APP_DOMAIN_CDN_IMAGE) || SOURCES[curSource].defaultCdn;
+        if (cdn.charAt(cdn.length - 1) !== "/") cdn += "/";
+
+        var h = "";
+        for (var i = 0; i < st.items.length; i++) {
+          var m = st.items[i];
+          if (!m._resolvedImg) {
+            var rawImg = (curSource === "vs") ? (m.thumb_url || m.poster_url || "") : (m.poster_url || m.thumb_url || "");
+            m._resolvedImg = fixImg(rawImg, cdn, curSource);
+          }
+          var tagHtml = m.lang ? '<span class="tag">' + m.lang + '</span>' : '';
+          var epInfo = m.episode_current ? m.episode_current : (m.year ? String(m.year) : "");
+          var epHtml = epInfo ? '<span class="ep-badge">' + epInfo + '</span>' : '';
+
+          h += '<div class="card" onclick="openRowItem(' + rowIdx + ',' + i + ')">'
+             +   '<div class="card-inner">'
+             +     '<div class="card-img"><img src="' + m._resolvedImg + '">' + tagHtml + epHtml + '</div>'
+             +     '<div class="card-title">' + m.name + '</div>'
+             +   '</div>'
+             + '</div>';
+        }
+
+        if (st.page < st.total && slice.length > 0) {
+          h += '<div class="row-status">Vuốt tiếp<br>để tải ➔</div>';
+        }
+
+        var rowEl = document.getElementById("row-scroll-" + rowIdx);
+        if (rowEl) rowEl.innerHTML = h || "<span style='color:#777;font-size:12px;'>Không có phim.</span>";
+      }, true);
+    }
+
+    function openRowItem(rowIdx, itemIdx) {
+      var st = rowStates[rowIdx];
+      if (!st || !st.items[itemIdx]) return;
+      var m = st.items[itemIdx];
+      openMovieDetail(m.slug, m.name, m._resolvedImg || "", 0, 0, 0);
+    }
+    
+
+        function onSearchInput() {
+      if (searchTimer) clearTimeout(searchTimer);
+      if (searchXhr) {
+        try { searchXhr.abort(); } catch (e) {}
+        searchXhr = null;
+      }
+      var k = document.getElementById("search-input").value.replace(/^\s+|\s+$/g, "");
+      if (k.length < 2) {
+        hideSuggest();
+        return;
+      }
+      searchTimer = setTimeout(function() {
+        var qPath = SOURCES[curSource].searchPath + encodeURIComponent(k) + "&page=1";
+        var cacheKey = curSource + ":" + qPath;
+        if (ramCache[cacheKey]) {
+          renderSuggestBox(ramCache[cacheKey]);
+          return;
+        }
+        searchXhr = new XMLHttpRequest();
+        searchXhr.open("GET", "/api?s=" + curSource + "&path=" + encodeURIComponent(qPath), true);
+        searchXhr.onreadystatechange = function() {
+          if (searchXhr && searchXhr.readyState === 4) {
+            if (searchXhr.status === 200) {
+              try {
+                var parsed = JSON.parse(searchXhr.responseText || "{}");
+                ramCache[cacheKey] = parsed;
+                renderSuggestBox(parsed);
+              } catch (e) {}
+            }
+            searchXhr = null;
+          }
+        };
+        searchXhr.send();
+      }, 300);
+    }
+
+    function renderSuggestBox(r) {
+      var all = r.items || (r.data && r.data.items) || new Array();
+      suggestItems = all.slice(0, 5);
+      var box = document.getElementById("search-suggest");
+      if (suggestItems.length === 0) {
+        box.style.display = "none";
+        return;
+      }
+      var cdn = r.pathImage || (r.data && r.data.APP_DOMAIN_CDN_IMAGE) || SOURCES[curSource].defaultCdn;
+      if (cdn.charAt(cdn.length - 1) !== "/") cdn += "/";
+
+      var h = "";
+      for (var i = 0; i < suggestItems.length; i++) {
+        var m = suggestItems[i];
+        var rawImg = (curSource === "vs") ? (m.thumb_url || m.poster_url || "") : (m.poster_url || m.thumb_url || "");
+        m._resolvedImg = fixImg(rawImg, cdn, curSource);
+        var info = (m.year ? m.year + " • " : "") + (m.lang || m.episode_current || "");
+        h += '<div class="sug-item" onclick="pickSuggest(' + i + ')">'
+           +   '<div class="sug-img"><img src="' + m._resolvedImg + '"></div>'
+           +   '<div class="sug-info">'
+           +     '<div class="sug-title">' + m.name + '</div>'
+           +     '<div class="sug-sub">' + info + '</div>'
+           +   '</div>'
+           + '</div>';
+      }
+      h += '<div class="sug-close" onclick="hideSuggest()">✕ Đóng gợi ý</div>';
+      box.innerHTML = h;
+      box.style.display = "block";
+    }
+
+    function hideSuggest() {
+      var box = document.getElementById("search-suggest");
+      if (box) box.style.display = "none";
+    }
+
+    function pickSuggest(idx) {
+      var m = suggestItems[idx];
+      hideSuggest();
+      if (!m) return;
+      openMovieDetail(m.slug, m.name, m._resolvedImg || "", 0, 0, 0);
+    }
+
+    function searchMovies() {
+      hideSuggest();
+      var k = document.getElementById("search-input").value.replace(/^\s+|\s+$/g, "");
+      if (!k) return;
+      closePlayer(true);
+
+      var box = document.getElementById("catalog-container");
+      rowStates = {
+        0: { path: SOURCES[curSource].searchPath + encodeURIComponent(k) + "&page=", page: 1, total: 2, loading: false, items: new Array() }
+      };
+      box.innerHTML = '<div class="cat-row">'
+                    +   '<div class="cat-header">KẾT QUẢ: ' + k.toUpperCase() + ' <span style="color:#e50914;font-size:12px;margin-left:8px;cursor:pointer;" onclick="buildNuvioCatalogs()">[✕ Đóng]</span></div>'
+                    +   '<div id="row-scroll-0" class="row-scroll" onscroll="onRowScroll(0)"><div style="color:#777;font-size:12px;padding:10px 0;">Đang tìm...</div></div>'
+                    + '</div>';
+      loadRowPage(0, false);
+    }
+
+    
+
+    
+       
+  //Phần 4A: JavaScript Chi tiết phim, Phim cùng thể loại & Tập phim
+
+    function openRelatedIdx(idx) {
+      var m = relatedItems[idx];
+      if (!m) return;
+      openMovieDetail(m.slug, m.name, m._resolvedImg || "", 0, 0, 0);
+    }
+
+    function loadRelatedMovies(cats, countries, currentSlug) {
+      var relBox = document.getElementById("related-grid");
+      var relHead = document.getElementById("related-heading");
+      var targetCat = null;
+
+      if (cats && cats.length > 0) {
+        for (var c = 0; c < cats.length; c++) {
+          var s = cats[c].slug || "";
+          if (s && s !== "chinh-kich" && s !== "tam-ly" && s !== "tinh-cam") {
+            targetCat = cats[c];
+            break;
+          }
+        }
+        if (!targetCat && cats[0].slug) targetCat = cats[0];
+      }
+
+      var relPath = "";
+      var labelName = "";
+
+      if (targetCat && targetCat.slug) {
+        relPath = SOURCES[curSource].catPrefix + targetCat.slug + "?limit=10&page=1";
+        labelName = targetCat.name || "CÙNG THỂ LOẠI";
+      } else if (countries && countries.length > 0 && countries[0].slug) {
+        var countryPrefix = (curSource === "vs") ? "/api/quoc-gia/" : "/v1/api/quoc-gia/";
+        relPath = countryPrefix + countries[0].slug + "?limit=10&page=1";
+        labelName = "PHIM " + (countries[0].name || "CÙNG QUỐC GIA");
+      } else {
+        relHead.style.display = "none";
+        relBox.innerHTML = "";
+        return;
+      }
+
+      relHead.style.display = "block";
+      relHead.innerText = "GỢI Ý LIÊN QUAN (" + labelName.toUpperCase() + "):";
+      relBox.innerHTML = "<span style='color:#777;font-size:12px;'>Đang tải...</span>";
+
+      api(relPath, function(r) {
+        var all = r.items || (r.data && r.data.items) || new Array();
+        var filtered = new Array();
+        for (var i = 0; i < all.length; i++) {
+          if (all[i].slug !== currentSlug) filtered.push(all[i]);
+          if (filtered.length >= 8) break;
+        }
+        relatedItems = filtered;
+        if (relatedItems.length === 0) {
+          relBox.innerHTML = "<span style='color:#777;font-size:12px;'>Không có phim tương tự.</span>";
+          return;
+        }
+        var cdn = r.pathImage || (r.data && r.data.APP_DOMAIN_CDN_IMAGE) || SOURCES[curSource].defaultCdn;
+        if (cdn.charAt(cdn.length - 1) !== "/") cdn += "/";
+
+        var h = "";
+        for (var j = 0; j < relatedItems.length; j++) {
+          var m = relatedItems[j];
+          var rawImg = (curSource === "vs") ? (m.thumb_url || m.poster_url || "") : (m.poster_url || m.thumb_url || "");
+          m._resolvedImg = fixImg(rawImg, cdn, curSource);
+          var tagHtml = m.lang ? '<span class="tag">' + m.lang + '</span>' : '';
+          h += '<div class="card" onclick="openRelatedIdx(' + j + ')">'
+             +   '<div class="card-inner">'
+             +     '<div class="card-img"><img src="' + m._resolvedImg + '">' + tagHtml + '</div>'
+             +     '<div class="card-title">' + m.name + '</div>'
+             +   '</div>'
+             + '</div>';
+        }
+        relBox.innerHTML = h;
+      }, true);
+    }
+
+        var flatServers = new Array();
+    var curSrvIdx = 0;
+
+    function openMovieDetail(slug, fallbackName, thumbUrl, targetGroup, targetSub, targetEp) {
+      hideSuggest();
+      savedScrollY = window.pageYOffset || 0;
+      document.getElementById("browse-view").style.display = "none";
+      document.getElementById("player-view").style.display = "block";
+      window.scrollTo(0, 0);
+
+      curMovieObj = { slug: slug, name: fallbackName, thumb: thumbUrl, source: curSource };
+      document.getElementById("dt-head-title").innerText = fallbackName || "Chi tiết";
+      document.getElementById("dt-name").innerText = fallbackName || "";
+      document.getElementById("dt-orig").innerText = "";
+      document.getElementById("dt-tags").innerText = "";
+      document.getElementById("dt-poster").src = thumbUrl || "/icon.svg";
+      document.getElementById("dt-ep-grid").innerHTML = "<span style='color:#888;font-size:12px;'>Đang tải...</span>";
+      document.getElementById("related-grid").innerHTML = "";
+
+      api("/api/phim/" + slug, function(r) {
+        var mv = r.movie || (r.data && r.data.item) || {};
+        curMovieObj.name = mv.name || fallbackName || "Chi tiết";
+        if (!curMovieObj.thumb) {
+          var raw = mv.poster_url || mv.thumb_url || "";
+          curMovieObj.thumb = fixImg(raw, SOURCES[curSource].defaultCdn, curSource);
+          document.getElementById("dt-poster").src = curMovieObj.thumb;
+        }
+        document.getElementById("dt-head-title").innerText = curMovieObj.name;
+        document.getElementById("dt-name").innerText = curMovieObj.name;
+        document.getElementById("dt-orig").innerText = mv.origin_name || "";
+
+        var infoArr = new Array();
+        if (mv.episode_current) infoArr.push(mv.episode_current);
+        if (mv.time) infoArr.push(mv.time);
+        if (mv.year) infoArr.push(mv.year);
+        document.getElementById("dt-tags").innerText = infoArr.join(" • ");
+        document.getElementById("dt-desc").innerHTML = mv.content || "";
+
+        // Giữ nguyên tính năng gợi ý phim cùng thể loại
+        loadRelatedMovies(mv.category || new Array(), mv.country || new Array(), slug);
+
+        flatServers = r.episodes || mv.episodes || new Array();
+        curSrvIdx = 0;
+        curEpIdx = targetEp || 0;
+        renderDetailTabs();
+        renderDetailGrid();
+      }, false);
+    }
+
+    function renderDetailTabs() {
+      var h = "";
+      for (var i = 0; i < flatServers.length; i++) {
+        var cls = (i === curSrvIdx) ? "dt-srv-tab active" : "dt-srv-tab";
+        var name = flatServers[i].server_name || ("Server " + (i + 1));
+        h += '<div class="' + cls + '" onclick="pickDetailSrv(' + i + ')">' + name + '</div>';
+      }
+      document.getElementById("dt-srv-bar").innerHTML = h;
+    }
+
+    function pickDetailSrv(idx) {
+      curSrvIdx = idx;
+      renderDetailTabs();
+      renderDetailGrid();
+    }
+
+    function renderDetailGrid() {
+      var srv = flatServers[curSrvIdx];
+      var eps = (srv && srv.server_data) || new Array();
+      document.getElementById("dt-ep-count").innerText = "Danh sách tập (" + eps.length + ")";
+      var h = "";
+      for (var i = 0; i < eps.length; i++) {
+        var cls = (i === curEpIdx) ? "dt-ep-pill active" : "dt-ep-pill";
+        var num = String(eps[i].name || (i + 1)).replace(/tập\s*/i, "");
+        h += '<div class="dt-ep-cell"><div class="' + cls + '" onclick="playEp(' + i + ')">' + num + '</div></div>';
+      }
+      document.getElementById("dt-ep-grid").innerHTML = h;
+      updateDetailButtons(eps);
+    }
+
+   
+//Phần 4B: Điều khiển nút chi tiết, Gọi trình phát Native & Lịch sử xem
+function buildStreamUrlForItem(item) {
+  var m3u8Url = item.link_m3u8 || "";
+  var embedUrl = item.link_embed || "";
+  if (curSource === "kk") return m3u8Url;
+  if (embedUrl.indexOf("/video/") !== -1) {
+    var rawM3u8 = embedUrl.replace("/video/", "/stream/") + "/master.m3u8";
+    var embedOrigin = embedUrl.split("/video/")[0];
+    return location.origin + "/m3u8?u=" + encodeURIComponent(rawM3u8) + "&o=" + encodeURIComponent(embedOrigin);
+  }
+  if (m3u8Url) {
+    var m3u8Origin = m3u8Url.split("/").slice(0, 3).join("/");
+    return location.origin + "/m3u8?u=" + encodeURIComponent(m3u8Url) + "&o=" + encodeURIComponent(m3u8Origin);
+  }
+  return "";
+}
+
+function updateDetailButtons(eps) {
+  if (!eps || eps.length === 0) return;
+  var curName = eps[curEpIdx] ? eps[curEpIdx].name : "1";
+  var lastName = eps[eps.length - 1].name || String(eps.length);
+  document.getElementById("dt-play-btn").innerText = "▶ Xem tiếp • Tập " + String(curName).replace(/tập\s*/i, "");
+  document.getElementById("dt-latest-btn").innerText = "Mới nhất: Tập " + String(lastName).replace(/tập\s*/i, "");
+}
+
+function playCurEp() { playEp(curEpIdx); }
+function playFirstEp() { playEp(0); }
+function playLastEp() {
+  var srv = flatServers[curSrvIdx];
+  var eps = (srv && srv.server_data) || new Array();
+  if (eps.length > 0) playEp(eps.length - 1);
+}
+
+function closePlayer() {
+  document.getElementById("player-view").style.display = "none";
+  document.getElementById("browse-view").style.display = "block";
+  window.scrollTo(0, savedScrollY);
+  renderHomeContinue();
+}
+function playEp(ep) {
+  var srv = flatServers[curSrvIdx];
+  var eps = (srv && srv.server_data) || new Array();
+  if (!eps[ep]) return;
+  curEpIdx = ep;
+  renderDetailGrid();
+  saveHistoryItem(eps[ep].name || String(ep + 1));
+
+  var serversData = new Array();
+  for (var s = 0; s < flatServers.length; s++) {
+    var sItem = flatServers[s];
+    var epArr = new Array();
+    var rawEps = sItem.server_data || new Array();
+    for (var j = 0; j < rawEps.length; j++) {
+      epArr.push({ name: String(rawEps[j].name || (j + 1)), url: buildStreamUrlForItem(rawEps[j]) });
+    }
+    if (epArr.length > 0) serversData.push({ title: sItem.server_name || "Server", episodes: epArr });
+  }
+  var payload = {
+    movie: (curMovieObj && curMovieObj.name) ? curMovieObj.name : "Phim",
+    curTitle: srv.server_name || "",
+    index: ep,
+    servers: serversData
+  };
+  window.location.href = "phimlite://play?data=" + encodeURIComponent(JSON.stringify(payload));
+}
+
+function getHistory() {
+  try {
+    var raw = localStorage.getItem("pl_history");
+    return raw ? JSON.parse(raw) : new Array();
+  } catch (e) { return new Array(); }
+}
+
+function saveHistoryItem(epName) {
+  if (!curMovieObj || !curMovieObj.slug) return;
+  var list = getHistory();
+  var filtered = new Array();
+  for (var i = 0; i < list.length; i++) {
+    if (!(list[i].slug === curMovieObj.slug && list[i].source === curMovieObj.source)) filtered.push(list[i]);
+  }
+  var srvTitle = (flatServers[curSrvIdx] && flatServers[curSrvIdx].server_name) || "";
+  filtered.unshift({
+    slug: curMovieObj.slug, name: curMovieObj.name, thumb: curMovieObj.thumb,
+    source: curMovieObj.source, epName: epName, audioTitle: srvTitle,
+    srvIdx: curSrvIdx, epIdx: curEpIdx
+  });
+  if (filtered.length > 24) filtered = filtered.slice(0, 24);
+  try { localStorage.setItem("pl_history", JSON.stringify(filtered)); } catch (e) {}
+}
+
+function resumeHistory(idx) {
+  var it = getHistory()[idx];
+  if (!it) return;
+  if (it.source && SOURCES[it.source] && curSource !== it.source) setSource(it.source);
+  openMovieDetail(it.slug, it.name, it.thumb, it.srvIdx || 0, 0, it.epIdx || 0);
+}
+  initApp();
+  </script>
+</body>
+</html>`;
+
+    return new Response(html, {
+      headers: {
+        "Content-Type": "text/html;charset=UTF-8",
+        "Cache-Control": "no-store, no-cache, must-revalidate"
+      }
+    });
+  }
+};
