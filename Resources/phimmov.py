@@ -62,8 +62,82 @@ export default {
       }
     }
 
-    if (url.pathname === "/m3u8") {
+        if (url.pathname === "/m3u8") {
       const targetUrl = url.searchParams.get("u") || "";
+      if (!targetUrl) return new Response("", { status: 400 });
+      const refOrigin = url.searchParams.get("o") || new URL(targetUrl).origin;
+
+      try {
+        // Chỉ gửi Referer khi tải file .m3u8; nếu tải mảnh video (.png/.ts) thì bỏ Referer để khớp no-referrer
+        const isPlaylist = targetUrl.indexOf(".m3u8") !== -1;
+        const reqHeaders = {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+          "Accept": "*/*"
+        };
+        if (isPlaylist) {
+          reqHeaders["Referer"] = refOrigin + "/";
+        }
+
+        const res = await fetch(targetUrl, { headers: reqHeaders });
+        if (!res.ok) return new Response("", { status: res.status });
+
+        const contentType = res.headers.get("Content-Type") || "";
+        if (isPlaylist || contentType.indexOf("mpegurl") !== -1) {
+          const m3u8Text = await res.text();
+          const baseUrl = targetUrl.substring(0, targetUrl.lastIndexOf("/") + 1);
+          const originUrl = new URL(targetUrl).origin;
+          const rawLines = m3u8Text.split("\n");
+          const oParam = "&o=" + encodeURIComponent(refOrigin);
+
+          // Lọc sạch quảng cáo (#EXT-X-DISCONTINUITY) và trả về danh sách mảnh gốc cho Safari tự tải
+          let skipAd = false;
+          const lines = rawLines.map((line, idx) => {
+            const trimmed = line.trim();
+            if (!trimmed) return "";
+
+            if (trimmed === "#EXT-X-DISCONTINUITY") {
+              const next1 = (rawLines[idx + 1] || "").trim();
+              const next2 = (rawLines[idx + 2] || "").trim();
+              const sampleUrl = next1.charAt(0) === "#" ? next2 : next1;
+
+              // Nếu đoạn sau DISCONTINUITY không mang định dạng phim chính -> bật cờ cắt bỏ quảng cáo
+              if (sampleUrl && sampleUrl.indexOf("file-tiktok_") === -1 && sampleUrl.indexOf(".m3u8") === -1) {
+                skipAd = true;
+              } else {
+                skipAd = false;
+              }
+              return ""; // Xóa thẻ #EXT-X-DISCONTINUITY để Safari iOS 10 không bị khựng/rớt luồng
+            }
+
+            if (skipAd) return "";
+            if (trimmed.charAt(0) === "#") return line;
+
+            const absLine = trimmed.indexOf("http") === 0 ? trimmed : (trimmed.charAt(0) === "/" ? originUrl + trimmed : baseUrl + trimmed);
+            return absLine.indexOf(".m3u8") !== -1
+              ? (url.origin + "/m3u8?u=" + encodeURIComponent(absLine) + oParam)
+              : absLine; // Trả thẳng link .png/.ts gốc để Safari tự tải trực tiếp
+          }).filter(Boolean);
+
+          return new Response(lines.join("\n"), {
+            headers: {
+              "Content-Type": "application/vnd.apple.mpegurl",
+              "Access-Control-Allow-Origin": "*"
+            }
+          });
+        }
+
+        return new Response(res.body, {
+          headers: {
+            "Content-Type": "video/mp2t",
+            "Access-Control-Allow-Origin": "*",
+            "Cache-Control": "public, max-age=86400"
+          }
+        });
+      } catch (e) {
+        return new Response("", { status: 502 });
+      }
+    }
+l.searchParams.get("u") || "";
       if (!targetUrl) return new Response("", { status: 400 });
       const refOrigin = url.searchParams.get("o") || new URL(targetUrl).origin;
       try {
