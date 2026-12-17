@@ -610,7 +610,17 @@ if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
     [self.loadingIndicator startAnimating];
     [self removeCurrentItemObservers];
     
-    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:streamURL options:nil];
+        NSMutableDictionary *assetOpts = [NSMutableDictionary dictionary];
+    NSString *originHdr = epDict[@"origin"];
+    if ([originHdr isKindOfClass:[NSString class]] && originHdr.length > 0) {
+        assetOpts[@"AVURLAssetHTTPHeaderFieldsKey"] = @{
+            @"Origin": originHdr,
+            @"Referer": [originHdr stringByAppendingString:@"/"],
+            @"User-Agent": @"Mozilla/5.0 (iPhone; CPU iPhone OS 10_3_3 like Mac OS X) AppleWebKit/603.3.8"
+        };
+    }
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:streamURL options:assetOpts];
+
     self.currentItem = [AVPlayerItem playerItemWithAsset:asset];
     if (@available(iOS 10.0, *)) {
         self.currentItem.preferredForwardBufferDuration = 15.0;
