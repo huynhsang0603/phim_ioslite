@@ -4,7 +4,7 @@ TARGET = iphone:clang:10.3:10.0
 include $(THEOS)/makefiles/common.mk
 
 APPLICATION_NAME = KKPHIMLite
-KKPHIMLite_FILES = main.m AppDelegate.m PlayerViewController.m
+KKPHIMLite_FILES = main.m AppDelegate.m PlayerViewController.m LocalHLSProxy.m
 KKPHIMLite_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore WebKit  AVKit AVFoundation CoreMedia
 
 KKPHIMLite_CFLAGS = -fobjc-arc -fno-modules -fno-exceptions -fno-objc-exceptions -Wno-deprecated-module-dot-map
