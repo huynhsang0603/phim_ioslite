@@ -205,6 +205,52 @@
     send(sock, outData.bytes, outData.length, 0);
     close(sock);
 }
+
+- (void)serveSegment:(NSString *)segUrl referer:(NSString *)referer toSocket:(int)sock {
+    [self prefetchNextByPattern:segUrl count:4 referer:referer];
+    
+    NSData *segData = [self.segmentCache objectForKey:segUrl];
+    if (!segData) {
+        segData = [self syncFetchData:segUrl referer:referer];
+        if (segData) {
+            [self.segmentCache setObject:segData forKey:segUrl cost:segData.length];
+        }
+    }
+    
+    if (!segData) {
+        const char *err = "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n";
+        send(sock, err, strlen(err), 0);
+        close(sock);
+        return;
+    }
+    
+    NSString *header = [NSString stringWithFormat:@"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: %lu\r\nAccept-Ranges: bytes\r\nConnection: close\r\n\r\n", (unsigned long)segData.length];
+    send(sock, header.UTF8String, header.length, 0);
+    send(sock, segData.bytes, segData.length, 0);
+    close(sock);
+}
+
+- (void)prefetchNextByPattern:(NSString *)currentUrl count:(NSInteger)count referer:(NSString *)referer {
+    NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:@"(\\d+)(\\.(ts|png|jpg).*)$" options:NSRegularExpressionCaseInsensitive error:nil];
+    NSTextCheckingResult *match = [regex firstMatchInString:currentUrl options:0 range:NSMakeRange(0, currentUrl.length)];
+    if (!match) return;
+    
+    NSString *numStr = [currentUrl substringWithRange:[match rangeAtIndex:1]];
+    NSString *suffix = [currentUrl substringWithRange:[match rangeAtIndex:2]];
+    NSString *prefix = [currentUrl substringToIndex:[match rangeAtIndex:1].location];
+    NSInteger currentNum = [numStr integerValue];
+    
+    NSMutableArray *nextUrls = [NSMutableArray array];
+    NSString *fmt = [NSString stringWithFormat:@"%%0%luld", (unsigned long)numStr.length];
+    for (NSInteger i = 1; i <= count; i++) {
+        NSString *nextNumStr = [NSString stringWithFormat:fmt, (long)(currentNum + i)];
+        [nextUrls addObject:[NSString stringWithFormat:@"%@%@%@", prefix, nextNumStr, suffix]];
+    }
+    [self prefetchSegments:nextUrls referer:referer];
+}
+
+
+
 //Phần 3: Tải đa luồng 4 kết nối & Đẩy vào RAM Cache
 - (void)prefetchSegments:(NSArray<NSString *> *)urls referer:(NSString *)referer {
     NSString *cleanOrigin = [referer hasSuffix:@"/"] ? [referer substringToIndex:referer.length - 1] : referer;
