@@ -583,6 +583,7 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
 }
 #pragma mark - Direct Playback & KVO
 
+
 - (void)playEpisodeAtIndex:(NSInteger)index {
     if (index < 0 || index >= self.currentEpisodes.count) return;
     self.currentEpisodeIndex = index;
@@ -592,15 +593,19 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
     NSString *epName = epDict[@"name"] ?: [NSString stringWithFormat:@"Tập %ld", (long)(index + 1)];
     self.titleLabel.text = [NSString stringWithFormat:@"%@ - %@", self.movieTitle ?: @"", epName];
     
-   NSString *urlStr = epDict[@"url"];
-if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
-    urlStr = epDict[@"link_m3u8"];
-}
-if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
-    urlStr = epDict[@"link_embed"];
-}
+    NSString *urlStr = epDict[@"url"];
+    if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
+        urlStr = epDict[@"link_m3u8"];
+    }
+    if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
+        urlStr = epDict[@"link_embed"];
+    }
 
-    NSURL *streamURL = [NSURL URLWithString:urlStr ?: @""];
+    NSString *refOrigin = ([epDict[@"origin"] isKindOfClass:[NSString class]] && [epDict[@"origin"] length] > 0)
+                          ? epDict[@"origin"]
+                          : @"https://vsmov.com";
+
+    NSURL *streamURL = [[LocalHLSProxy sharedProxy] proxiedURLFromOriginalM3U8:(urlStr ?: @"") referer:refOrigin];
     if (!streamURL) {
         [self fallbackToNextServer];
         return;
@@ -609,17 +614,7 @@ if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
     [self.loadingIndicator startAnimating];
     [self removeCurrentItemObservers];
     
-        NSMutableDictionary *assetOpts = [NSMutableDictionary dictionary];
-    NSString *originHdr = epDict[@"origin"];
-    if ([originHdr isKindOfClass:[NSString class]] && originHdr.length > 0) {
-        assetOpts[@"AVURLAssetHTTPHeaderFieldsKey"] = @{
-            @"Origin": originHdr,
-            @"Referer": [originHdr stringByAppendingString:@"/"],
-            @"User-Agent": @"Mozilla/5.0 (iPhone; CPU iPhone OS 10_3_3 like Mac OS X) AppleWebKit/603.3.8"
-        };
-    }
-    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:streamURL options:assetOpts];
-
+    AVURLAsset *asset = [AVURLAsset URLAssetWithURL:streamURL options:nil];
     self.currentItem = [AVPlayerItem playerItemWithAsset:asset];
     if (@available(iOS 10.0, *)) {
         self.currentItem.preferredForwardBufferDuration = 15.0;
@@ -639,8 +634,7 @@ if (![urlStr isKindOfClass:[NSString class]] || urlStr.length == 0) {
     [self.player replaceCurrentItemWithPlayerItem:self.currentItem];
     [self.player play];
     self.player.rate = self.playbackRate;
-   [self.centerPlayPauseButton setImage:[self renderSharpGlyph:2 dim:56] forState:UIControlStateNormal];
-
+    [self.centerPlayPauseButton setImage:[self renderSharpGlyph:2 dim:56] forState:UIControlStateNormal];
 }
 
 - (void)removeCurrentItemObservers {
