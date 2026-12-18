@@ -1,5 +1,11 @@
 
 //Phần 1: Khai báo & Khởi tạo Server nội bộ
+
+#import "LocalHLSProxy.h"
+#import <sys/socket.h>
+#import <netinet/in.h>
+#import <arpa/inet.h>
+
 @interface LocalHLSProxy ()
 @property (nonatomic, assign) int listenSocket;
 @property (nonatomic, assign) uint16_t port;
@@ -9,7 +15,6 @@
 @property (nonatomic, strong) NSMutableSet *inFlightUrls;
 @property (nonatomic, strong) dispatch_queue_t serverQueue;
 
-// Khai báo trước các hàm nội bộ để trình biên dịch nhận diện ở mọi vị trí
 - (void)handleClientSocket:(int)clientSock;
 - (void)serveM3U8:(NSString *)m3u8Url referer:(NSString *)referer toSocket:(int)sock;
 - (void)serveSegment:(NSString *)segUrl referer:(NSString *)referer toSocket:(int)sock;
