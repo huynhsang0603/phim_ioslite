@@ -616,9 +616,11 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
     
     AVURLAsset *asset = [AVURLAsset URLAssetWithURL:streamURL options:nil];
     self.currentItem = [AVPlayerItem playerItemWithAsset:asset];
-    if (@available(iOS 10.0, *)) {
-        self.currentItem.preferredForwardBufferDuration = 15.0;
+        if (@available(iOS 10.0, *)) {
+        self.currentItem.preferredForwardBufferDuration = 5.0;
+        self.currentItem.preferredPeakBitRate = 2500000;
     }
+
     
     [self.currentItem addObserver:self
                        forKeyPath:@"status"
@@ -764,22 +766,7 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
     }
 }
 
-- (void)sliderTouchUp {
-    if (!self.currentItem) {
-        self.isSliderDragging = NO;
-        return;
-    }
-    Float64 durationSec = CMTimeGetSeconds(self.currentItem.duration);
-    if (isfinite(durationSec) && durationSec > 0) {
-        CMTime seekTime = CMTimeMakeWithSeconds(self.progressSlider.value * durationSec, NSEC_PER_SEC);
-        __weak typeof(self) weakSelf = self;
-        [self.player seekToTime:seekTime completionHandler:^(BOOL finished) {
-            weakSelf.isSliderDragging = NO;
-        }];
-    } else {
-        self.isSliderDragging = NO;
-    }
-}
+
 #pragma mark - Controls & Drawer Actions
 
 - (void)togglePlayPause {
@@ -798,6 +785,23 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
 - (void)hideControlsTapped {
     self.controlsOverlayView.hidden = YES;
 }
+- (void)sliderTouchUp {
+    if (!self.currentItem) {
+        self.isSliderDragging = NO;
+        return;
+    }
+    Float64 totalSec = CMTimeGetSeconds(self.currentItem.duration);
+    if (isfinite(totalSec) && totalSec > 0) {
+        [[LocalHLSProxy sharedProxy] resetCacheForSeek];
+        CMTime target = CMTimeMakeWithSeconds(self.progressSlider.value * totalSec, NSEC_PER_SEC);
+        __weak typeof(self) weakSelf = self;
+        [self.player seekToTime:target toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
+            weakSelf.isSliderDragging = NO;
+        }];
+    } else {
+        self.isSliderDragging = NO;
+    }
+}
 
 
 
@@ -806,7 +810,9 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
     [self.sleepTimer invalidate];
     [self removeCurrentItemObservers];
     [self.player pause];
-    
+    [self.player replaceCurrentItemWithPlayerItem:nil];
+    [[LocalHLSProxy sharedProxy] resetCacheForSeek];
+
     if (self.isPiPActive) {
         [self.view removeFromSuperview];
         [self removeFromParentViewController];
