@@ -3,8 +3,8 @@
 @interface LocalHLSProxy : NSObject
 
 + (instancetype)sharedProxy;
-- (void)startServer;
-- (void)stopServer;
-- (NSURL *)proxiedURLFromOriginalM3U8:(NSString *)m3u8Url referer:(NSString *)referer;
+- (NSURL *)proxiedURLFromOriginalM3U8:(NSString *)m3u8URL referer:(NSString *)referer;
+- (void)resetCacheForSeek;
+- (void)stopProxy;
 
 @end
