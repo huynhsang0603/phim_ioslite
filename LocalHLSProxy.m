@@ -307,9 +307,13 @@
         waitCount++;
     }
     
-    if (![fm fileExistsAtPath:filePath]) {
+       if (![fm fileExistsAtPath:filePath]) {
         [self markFile:filePath downloading:YES];
         BOOL ok = [self syncDownloadUrl:segURL toPath:filePath referer:referer];
+        if (!ok && startGen == atomic_load(&_seekGeneration)) {
+            usleep(200000);
+            ok = [self syncDownloadUrl:segURL toPath:filePath referer:referer];
+        }
         [self markFile:filePath downloading:NO];
         
         if (!ok || ![fm fileExistsAtPath:filePath]) {
@@ -317,6 +321,7 @@
             return;
         }
     }
+
     
     if (startGen != atomic_load(&_seekGeneration)) return;
     
