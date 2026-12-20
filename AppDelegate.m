@@ -99,16 +99,19 @@
             NSString *jsonStr = [encoded stringByRemovingPercentEncoding];
             NSData *data = [jsonStr dataUsingEncoding:NSUTF8StringEncoding];
             NSDictionary *dict = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-            if (dict) {
-    if (!self.activePlayer || !self.activePlayer.parentViewController) {
-        self.activePlayer = [[PlayerViewController alloc] init];
-        [self.window.rootViewController addChildViewController:self.activePlayer];
-        self.activePlayer.view.frame = self.window.rootViewController.view.bounds;
-        [self.window.rootViewController.view addSubview:self.activePlayer.view];
-        [self.activePlayer didMoveToParentViewController:self.window.rootViewController];
+           if (dict) {
+    if (self.activePlayer) {
+        [self.activePlayer handleCloseTapped];
+        self.activePlayer = nil;
     }
-    [self.activePlayer loadNewPayload:dict];
-    [self.activePlayer expandFromPiP];
+    PlayerViewController *pvc = [[PlayerViewController alloc] init];
+    self.activePlayer = pvc;
+    UIViewController *root = self.window.rootViewController;
+    [root addChildViewController:pvc];
+    pvc.view.frame = root.view.bounds;
+    [root.view addSubview:pvc.view];
+    [pvc didMoveToParentViewController:root];
+    [pvc loadNewPayload:dict];
 }
         }
         decisionHandler(WKNavigationActionPolicyCancel);
