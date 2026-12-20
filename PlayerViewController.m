@@ -925,23 +925,49 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
 
 - (void)setupGestures {
     UITapGestureRecognizer *mainTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleMainScreenTap)];
+    mainTap.cancelsTouchesInView = NO;
     mainTap.delegate = self;
-    [self.playerContainerView addGestureRecognizer:mainTap];
-    
+    [self.view addGestureRecognizer:mainTap];
+
+    UITapGestureRecognizer *doubleTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(toggleVideoZoom)];
+    doubleTap.numberOfTapsRequired = 2;
+    doubleTap.cancelsTouchesInView = NO;
+    doubleTap.delegate = self;
+    [self.view addGestureRecognizer:doubleTap];
+    [mainTap requireGestureRecognizerToFail:doubleTap];
+
     self.pipTapGesture = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(togglePlayPause)];
-   self.pipTapGesture.cancelsTouchesInView = NO;
+    self.pipTapGesture.cancelsTouchesInView = NO;
     self.pipTapGesture.enabled = NO;
     [self.pipOverlayControls addGestureRecognizer:self.pipTapGesture];
-    
+
     self.pipPanGesture = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePiPPan:)];
     self.pipPanGesture.enabled = NO;
     [self.view addGestureRecognizer:self.pipPanGesture];
+}
+
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch {
+    if (self.isPiPActive) return YES;
+    if ([touch.view isKindOfClass:[UIControl class]] ||
+        [touch.view isDescendantOfView:self.bottomFloatingBar] ||
+        [touch.view isDescendantOfView:self.topBarView] ||
+        [touch.view isDescendantOfView:self.drawerContainerView]) {
+        return NO;
+    }
+    return YES;
 }
 
 - (void)handleMainScreenTap {
     if (self.isPiPActive) return;
     self.controlsOverlayView.hidden = !self.controlsOverlayView.hidden;
 }
+- (void)toggleVideoZoom {
+    if (self.isPiPActive) return;
+    BOOL isFilled = [self.playerLayer.videoGravity isEqualToString:AVLayerVideoGravityResizeAspectFill];
+    self.playerLayer.videoGravity = isFilled ? AVLayerVideoGravityResizeAspect : AVLayerVideoGravityResizeAspectFill;
+}
+
 
 - (void)enterPiPMode {
     if (self.isPiPActive) return;
