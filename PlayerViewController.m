@@ -795,9 +795,10 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
         [[LocalHLSProxy sharedProxy] resetCacheForSeek];
         CMTime target = CMTimeMakeWithSeconds(self.progressSlider.value * totalSec, NSEC_PER_SEC);
         __weak typeof(self) weakSelf = self;
-        [self.player seekToTime:target toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
-            weakSelf.isSliderDragging = NO;
-        }];
+       [self.player seekToTime:target toleranceBefore:kCMTimePositiveInfinity toleranceAfter:kCMTimePositiveInfinity completionHandler:^(BOOL finished) {
+    weakSelf.isSliderDragging = NO;
+}];
+
     } else {
         self.isSliderDragging = NO;
     }
@@ -1125,7 +1126,7 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
     Float64 currentSeconds = CMTimeGetSeconds(currentTime);
     if (!isfinite(currentSeconds)) return;
     Float64 targetSeconds = MAX(0.0, currentSeconds - 10.0);
-    [self.player seekToTime:CMTimeMakeWithSeconds(targetSeconds, NSEC_PER_SEC) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+    [self.player seekToTime:CMTimeMakeWithSeconds(targetSeconds, NSEC_PER_SEC) toleranceBefore:kCMTimePositiveInfinity toleranceAfter:kCMTimeZero];
 }
 
 - (void)handleForward10 {
@@ -1138,7 +1139,7 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
     if (!isfinite(currentSeconds) || !isfinite(totalSeconds) || totalSeconds <= 1.0) return;
     Float64 targetSeconds = MIN(totalSeconds - 0.5, currentSeconds + 10.0);
     if (targetSeconds > currentSeconds) {
-        [self.player seekToTime:CMTimeMakeWithSeconds(targetSeconds, NSEC_PER_SEC) toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero];
+        [self.player seekToTime:CMTimeMakeWithSeconds(targetSeconds, NSEC_PER_SEC) toleranceBefore:kCMTimePositiveInfinity toleranceAfter:kCMTimeZero];
     }
 }
 
