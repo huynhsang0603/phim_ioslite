@@ -11,4 +11,6 @@
 - (void)loadNewPayload:(NSDictionary *)dict;
 - (void)expandFromPiP;
 
+- (void)handleCloseTapped;
+
 @end
