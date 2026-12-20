@@ -50,8 +50,8 @@
         
         NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
         config.HTTPMaximumConnectionsPerHost = 4;
-        config.timeoutIntervalForRequest = 15.0;
-        config.timeoutIntervalForResource = 30.0;
+        config.timeoutIntervalForRequest = 8.0;
+        config.timeoutIntervalForResource = 15.0;
         config.URLCache = nil;
         _multiSession = [NSURLSession sessionWithConfiguration:config];
         
@@ -154,10 +154,20 @@
     return [NSURL URLWithString:localStr];
 }
 
+- (void)renewNetworkSession {
+    [self.multiSession invalidateAndCancel];
+    NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
+    cfg.HTTPMaximumConnectionsPerHost = 4;
+    self.multiSession = [NSURLSession sessionWithConfiguration:cfg];
+}
+
 - (void)resetCacheForSeek {
     atomic_fetch_add(&_seekGeneration, 1);
     
-    [self.multiSession getAllTasksWithCompletionHandler:^(NSArray<NSURLSessionTask *> *tasks) {
+   [self renewNetworkSession];
+
+}
+
         for (NSURLSessionTask *task in tasks) {
             [task cancel];
         }
