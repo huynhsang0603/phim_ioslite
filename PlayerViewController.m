@@ -809,9 +809,21 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
 - (void)handleCloseTapped {
     [self saveCurrentPlaybackProgress];
     [self.sleepTimer invalidate];
-    [self removeCurrentItemObservers];
+    self.sleepTimer = nil;
+
+    if (self.timeObserver && self.player) {
+        [self.player removeTimeObserver:self.timeObserver];
+        self.timeObserver = nil;
+    }
+
     [self.player pause];
+    [self.currentItem cancelPendingSeeks];
+    [self.currentItem.asset cancelLoading];
+    [self removeCurrentItemObservers];
     [self.player replaceCurrentItemWithPlayerItem:nil];
+    self.playerLayer.player = nil;
+    self.player = nil;
+
     [[LocalHLSProxy sharedProxy] resetCacheForSeek];
 
     if (self.isPiPActive) {
@@ -824,6 +836,7 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
         [self removeFromParentViewController];
     }
 }
+
 
 #pragma mark - More Options (Playback Speed & Sleep Timer)
 
