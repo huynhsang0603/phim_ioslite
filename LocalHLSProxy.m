@@ -49,7 +49,7 @@
         [[NSFileManager defaultManager] createDirectoryAtPath:_cacheDir withIntermediateDirectories:YES attributes:nil error:nil];
         
         NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-        config.HTTPMaximumConnectionsPerHost = 2;
+        config.HTTPMaximumConnectionsPerHost = 4;
         config.timeoutIntervalForRequest = 15.0;
         config.timeoutIntervalForResource = 30.0;
         config.URLCache = nil;
@@ -316,7 +316,7 @@
     
     if (startGen != atomic_load(&_seekGeneration)) return;
     
-    [self prefetchNextByPattern:segURL count:2 referer:referer];
+    [self prefetchNextByPattern:segURL count:1 referer:referer];
     
     NSDictionary *attrs = [fm attributesOfItemAtPath:filePath error:nil];
     unsigned long long fileSize = [attrs fileSize];
@@ -334,6 +334,7 @@
     NSString *header = [NSString stringWithFormat:
                         @"HTTP/1.1 200 OK\r\n"
                         @"Content-Type: video/MP2T\r\n"
+                         @"Accept-Ranges: bytes\r\n"
                         @"Content-Length: %llu\r\n"
                         @"Connection: close\r\n\r\n", fileSize];
     
@@ -354,7 +355,10 @@
     }
     
     [handle closeFile];
+if (fileSize > 10240) {
+    [fm removeItemAtPath:filePath error:nil];
 }
+
 #pragma mark - Prefetch & Sync Download (Disk-Direct)
 
 - (void)prefetchNextByPattern:(NSString *)currentURL count:(NSInteger)count referer:(NSString *)referer {
