@@ -357,12 +357,16 @@
             }
         }
     }
-    
-    [handle closeFile];
-if (fileSize > 10240) {
-    [fm removeItemAtPath:filePath error:nil];
+        
+        [handle closeFile];
+    if (fileSize > 10240) {
+        [fm removeItemAtPath:filePath error:nil];
+    }
 }
 
+#pragma mark - Prefetch & Sync Download (Disk-Direct)
+
+    
 #pragma mark - Prefetch & Sync Download (Disk-Direct)
 
 - (void)prefetchNextByPattern:(NSString *)currentURL count:(NSInteger)count referer:(NSString *)referer {
