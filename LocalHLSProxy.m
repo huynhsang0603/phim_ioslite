@@ -154,29 +154,22 @@
     return [NSURL URLWithString:localStr];
 }
 
-- (void)renewNetworkSession {
+- (void)rebuildHttpSession {
     [self.multiSession invalidateAndCancel];
     NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     cfg.HTTPMaximumConnectionsPerHost = 4;
+    cfg.timeoutIntervalForRequest = 8.0;
+    cfg.timeoutIntervalForResource = 15.0;
+    cfg.URLCache = nil;
     self.multiSession = [NSURLSession sessionWithConfiguration:cfg];
 }
 
 - (void)resetCacheForSeek {
     atomic_fetch_add(&_seekGeneration, 1);
-    
-   [self renewNetworkSession];
-
-}
-
-        for (NSURLSessionTask *task in tasks) {
-            [task cancel];
-        }
-    }];
-    
+    [self rebuildHttpSession];
     [self.downloadLock lock];
     [self.downloadingFiles removeAllObjects];
     [self.downloadLock unlock];
-    
     NSFileManager *fm = [NSFileManager defaultManager];
     NSArray *files = [fm contentsOfDirectoryAtPath:self.cacheDir error:nil];
     for (NSString *file in files) {
@@ -185,6 +178,7 @@
 }
 
 #pragma mark - HTTP Request Handling
+
 
 - (void)handleClientSocket:(int)sock {
     char buffer[4096];
