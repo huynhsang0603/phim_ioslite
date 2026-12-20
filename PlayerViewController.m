@@ -794,15 +794,18 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
     if (isfinite(totalSec) && totalSec > 0) {
         [[LocalHLSProxy sharedProxy] resetCacheForSeek];
         CMTime target = CMTimeMakeWithSeconds(self.progressSlider.value * totalSec, NSEC_PER_SEC);
+        CMTime tolerance = CMTimeMakeWithSeconds(1.5, NSEC_PER_SEC);
         __weak typeof(self) weakSelf = self;
-       [self.player seekToTime:target toleranceBefore:kCMTimePositiveInfinity toleranceAfter:kCMTimePositiveInfinity completionHandler:^(BOOL finished) {
-    weakSelf.isSliderDragging = NO;
-}];
-
+        [self.player seekToTime:target toleranceBefore:tolerance toleranceAfter:tolerance completionHandler:^(BOOL finished) {
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.6 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+                weakSelf.isSliderDragging = NO;
+            });
+        }];
     } else {
         self.isSliderDragging = NO;
     }
 }
+
 
 
 
