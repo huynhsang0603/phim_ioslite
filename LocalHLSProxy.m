@@ -343,7 +343,7 @@
     NSString *header = [NSString stringWithFormat:
                         @"HTTP/1.1 200 OK\r\n"
                         @"Content-Type: video/MP2T\r\n"
-                         @"Accept-Ranges: bytes\r\n"
+                        
                         @"Content-Length: %llu\r\n"
                         @"Connection: close\r\n\r\n", fileSize];
     
@@ -487,19 +487,35 @@
     NSURL *url = [NSURL URLWithString:urlStr];
     if (!url) return NO;
     
-    NSMutableURLRequest *req = [self buildCDNRequestWithURL:url referer:referer timeout:15.0];
+    NSMutableURLRequest *req = [self buildCDNRequestWithURL:url referer:referer timeout:10.0];
     
     __block BOOL success = NO;
     dispatch_semaphore_t sema = dispatch_semaphore_create(0);
     
     NSURLSessionDownloadTask *task = [self.multiSession downloadTaskWithRequest:req completionHandler:^(NSURL *location, NSURLResponse *response, NSError *error) {
-        if (!error && location && startGen == atomic_load(&_seekGeneration)) {
-            NSHTTPURLResponse *httpResp = (NSHTTPURLResponse *)response;
-            if (!httpResp || (httpResp.statusCode >= 200 && httpResp.statusCode < 300)) {
-                NSFileManager *fm = [NSFileManager defaultManager];
-                [fm removeItemAtPath:destPath error:nil];
-                if ([fm moveItemAtURL:location toURL:[NSURL fileURLWithPath:destPath] error:nil]) {
-                    success = YES;
+        @autoreleasepool {
+            if (!error && location && startGen == atomic_load(&_seekGeneration)) {
+                NSHTTPURLResponse *httpResp = (NSHTTPURLResponse *)response;
+                if (!httpResp || (httpResp.statusCode >= 200 && httpResp.statusCode < 300)) {
+                    NSData *raw = [NSData dataWithContentsOfURL:location];
+                    if (raw.length > 0) {
+                        const uint8_t *b = (const uint8_t *)raw.bytes;
+                        NSUInteger off = 0;
+                        if (raw.length >= 376 && b[0] != 0x47) {
+                            NSUInteger limit = MIN(raw.length - 188, 4096);
+                            for (NSUInteger i = 1; i < limit; i++) {
+                                if (b[i] == 0x47 && b[i + 188] == 0x47) {
+                                    off = i;
+                                    break;
+                                }
+                            }
+                        }
+                        NSData *clean = (off > 0) ? [raw subdataWithRange:NSMakeRange(off, raw.length - off)] : raw;
+                        [[NSFileManager defaultManager] removeItemAtPath:destPath error:nil];
+                        if ([clean writeToFile:destPath atomically:YES]) {
+                            success = YES;
+                        }
+                    }
                 }
             }
         }
@@ -517,6 +533,7 @@
     
     return success;
 }
+
 
 #pragma mark - Helpers
 
