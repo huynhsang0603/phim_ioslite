@@ -1044,6 +1044,10 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
         self.hideControlsTimer = nil;
     }
 }
+- (void)hideControlsTapped {
+    self.controlsOverlayView.hidden = YES;
+}
+
 - (void)resetAutoHideTimer {
     [self.hideControlsTimer invalidate];
     self.hideControlsTimer = nil;
@@ -1057,6 +1061,7 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
         self.controlsOverlayView.hidden = YES;
     }
 }
+
 
 - (void)toggleVideoZoom {
     if (self.isPiPActive) return;
