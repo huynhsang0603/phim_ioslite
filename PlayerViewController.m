@@ -14,6 +14,9 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
 
 @interface EpisodePillCell : UICollectionViewCell
 @property (nonatomic, strong) UILabel *titleLabel;
+@property (nonatomic, strong) NSTimer *hideControlsTimer;
+@property (strong, nonatomic) UIView *loadingBox;
+
 @end
 
 @implementation EpisodePillCell
@@ -139,7 +142,10 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
     if (self.servers.count > 0) {
         [self reloadServersAndPlayInitial];
     }
+[self resetAutoHideTimer];
+
 }
+
 
 - (void)dealloc {
     [UIApplication sharedApplication].idleTimerDisabled = NO;
@@ -147,6 +153,7 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
     [self removeCurrentItemObservers];
     if (self.timeObserver && self.player) {
         [self.player removeTimeObserver:self.timeObserver];
+        [self.hideControlsTimer invalidate];
         self.timeObserver = nil;
     }
     [self.sleepTimer invalidate];
@@ -184,7 +191,10 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
     
     self.titleLabel.text = self.movieTitle;
     [self reloadServersAndPlayInitial];
+[self resetAutoHideTimer];
+
 }
+
 
 #pragma mark - UI Setup
 
@@ -627,6 +637,11 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
                           options:NSKeyValueObservingOptionNew
                           context:PlayerItemStatusContext];
     self.isObservingItem = YES;
+        [self.currentItem addObserver:self forKeyPath:@"playbackBufferEmpty" options:NSKeyValueObservingOptionNew context:PlayerItemStatusContext];
+    [self.currentItem addObserver:self forKeyPath:@"playbackLikelyToKeepUp" options:NSKeyValueObservingOptionNew context:PlayerItemStatusContext];
+
+   
+
     
     [[NSNotificationCenter defaultCenter] addObserver:self
                                              selector:@selector(playerItemDidFinishPlaying:)
@@ -644,36 +659,78 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
         [[NSNotificationCenter defaultCenter] removeObserver:self
                                                         name:AVPlayerItemDidPlayToEndTimeNotification
                                                       object:self.currentItem];
-               if (self.isObservingItem) {
-            [self.currentItem removeObserver:self forKeyPath:@"status" context:PlayerItemStatusContext];
+        [[NSNotificationCenter defaultCenter] removeObserver:self
+                                                        name:AVPlayerItemPlaybackStalledNotification
+                                                      object:self.currentItem];
+        
+        if (self.isObservingItem) {
+            @try {
+                [self.currentItem removeObserver:self forKeyPath:@"status" context:PlayerItemStatusContext];
+            } @catch (NSException *exception) {}
+            
+            @try {
+                [self.currentItem removeObserver:self forKeyPath:@"playbackBufferEmpty" context:PlayerItemStatusContext];
+            } @catch (NSException *exception) {}
+            
+            @try {
+                [self.currentItem removeObserver:self forKeyPath:@"playbackLikelyToKeepUp" context:PlayerItemStatusContext];
+            } @catch (NSException *exception) {}
+            
             self.isObservingItem = NO;
         }
-
         self.currentItem = nil;
     }
 }
+
 
 - (void)observeValueForKeyPath:(NSString *)keyPath
                       ofObject:(id)object
                         change:(NSDictionary<NSKeyValueChangeKey,id> *)change
                        context:(void *)context {
     if (context == PlayerItemStatusContext) {
-        AVPlayerItemStatus status = [change[NSKeyValueChangeNewKey] integerValue];
         dispatch_async(dispatch_get_main_queue(), ^{
-            if (status == AVPlayerItemStatusReadyToPlay) {
-                [self.loadingIndicator stopAnimating];
-                [self restoreSavedPlaybackProgress];
-                [self.player play];
-                self.player.rate = self.playbackRate;
-            } else if (status == AVPlayerItemStatusFailed) {
-                [self.loadingIndicator stopAnimating];
-                [self fallbackToNextServer];
+            if ([keyPath isEqualToString:@"status"]) {
+                AVPlayerItemStatus status = [change[NSKeyValueChangeNewKey] integerValue];
+                if (status == AVPlayerItemStatusReadyToPlay) {
+                    [self.loadingIndicator stopAnimating];
+                    [self restoreSavedPlaybackProgress];
+                    [self.player play];
+                    self.player.rate = self.playbackRate;
+                } else if (status == AVPlayerItemStatusFailed) {
+                    [self.loadingIndicator stopAnimating];
+                    [self fallbackToNextServer];
+                }
+            } 
+            else if ([keyPath isEqualToString:@"playbackBufferEmpty"]) {
+                if ([change[NSKeyValueChangeNewKey] boolValue]) {
+                    [self.loadingIndicator startAnimating];
+                }
+            } 
+            else if ([keyPath isEqualToString:@"playbackLikelyToKeepUp"]) {
+                if ([change[NSKeyValueChangeNewKey] boolValue]) {
+                    [self.loadingIndicator stopAnimating];
+                    
+                    // Chỉ tự phát tiếp nếu người dùng KHÔNG chủ động bấm Pause
+                    // (Thay !self.isUserPaused bằng điều kiện trạng thái nút Play/Pause của bạn)
+                    if (self.player.rate == 0.0 && !self.isUserPaused) {
+                        [self.player play];
+                        self.player.rate = self.playbackRate;
+                    }
+                }
             }
         });
     } else {
         [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
     }
 }
+
+- (void)handlePlaybackStalled:(NSNotification *)note {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self.loadingIndicator startAnimating];
+    });
+}
+
+
 
 - (void)fallbackToNextServer {
     if (self.servers.count <= 1) return;
@@ -813,6 +870,7 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
 - (void)handleCloseTapped {
     [self saveCurrentPlaybackProgress];
     [self.sleepTimer invalidate];
+    [self.hideControlsTimer invalidate];
     self.sleepTimer = nil;
 
     if (self.timeObserver && self.player) {
@@ -978,6 +1036,12 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
 - (void)handleMainScreenTap {
     if (self.isPiPActive) return;
     self.controlsOverlayView.hidden = !self.controlsOverlayView.hidden;
+     if (!self.controlsOverlayView.hidden) {
+        [self resetAutoHideTimer];
+    } else {
+        [self.hideControlsTimer invalidate];
+        self.hideControlsTimer = nil;
+    }
 }
 - (void)toggleVideoZoom {
     if (self.isPiPActive) return;
