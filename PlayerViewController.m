@@ -15,7 +15,7 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
 @interface EpisodePillCell : UICollectionViewCell
 @property (nonatomic, strong) UILabel *titleLabel;
 @property (nonatomic, strong) NSTimer *hideControlsTimer;
-@property (strong, nonatomic) UIView *loadingBox;
+
 
 @end
 
