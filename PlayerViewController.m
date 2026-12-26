@@ -601,12 +601,7 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
     if (index < 0 || index >= self.currentEpisodes.count) return;
     self.currentEpisodeIndex = index;
     [self.episodeCollectionView reloadData];
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                         selector:@selector(handlePlaybackStalled:)
-                                             name:AVPlayerItemPlaybackStalledNotification
-                                           object:self.currentItem];
-
-    
+   
     NSDictionary *epDict = self.currentEpisodes[index];
     NSString *epName = epDict[@"name"] ?: [NSString stringWithFormat:@"Tập %ld", (long)(index + 1)];
     self.titleLabel.text = [NSString stringWithFormat:@"%@ - %@", self.movieTitle ?: @"", epName];
@@ -655,6 +650,13 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
                                              selector:@selector(playerItemDidFinishPlaying:)
                                                  name:AVPlayerItemDidPlayToEndTimeNotification
                                                object:self.currentItem];
+  
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(handlePlaybackStalled:)
+                                                 name:AVPlayerItemPlaybackStalledNotification
+                                               object:self.currentItem];
+
+                                               
     
     [self.player replaceCurrentItemWithPlayerItem:self.currentItem];
     [self.player play];
