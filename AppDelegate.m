@@ -62,10 +62,7 @@ self.pullRefreshControl.tintColor = [UIColor redColor];
     swipeRight.direction = UISwipeGestureRecognizerDirectionRight;
     [self.webView addGestureRecognizer:swipeRight];
 
-    UITapGestureRecognizer *threeFingerTap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(handleReload:)];
-    threeFingerTap.numberOfTouchesRequired = 3;
-    [self.webView addGestureRecognizer:threeFingerTap];
-
+    
     NSString *fullURL = [@"https://lingering-hat-1d8f.huynhluan0603." stringByAppendingString:@"workers.dev/"];
     NSURL *url = [NSURL URLWithString:fullURL];
     NSURLRequest *request = [NSURLRequest requestWithURL:url cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:20.0];
@@ -94,9 +91,7 @@ self.pullRefreshControl.tintColor = [UIColor redColor];
     }
 }
 
-- (void)handleReload:(UITapGestureRecognizer *)gesture {
-    [self.webView reload];
-}
+
 - (void)handlePullToRefresh:(UIRefreshControl *)sender {
     [self.webView reloadFromOrigin];
 }
@@ -117,7 +112,9 @@ self.pullRefreshControl.tintColor = [UIColor redColor];
     [[NSURLCache sharedURLCache] removeAllCachedResponses];
     NSSet *types = [NSSet setWithObjects:WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, nil];
     [[WKWebsiteDataStore defaultDataStore] removeDataOfTypes:types modifiedSince:[NSDate dateWithTimeIntervalSince1970:0] completionHandler:^{
-        NSURL *home = [NSURL URLWithString:@"https://workers.dev"];
+       NSString *fullURL = [@"https://lingering-hat-1d8f.huynhluan0603." stringByAppendingString:@"workers.dev/"];
+NSURL *home = [NSURL URLWithString:fullURL];
+
         [webView loadRequest:[NSURLRequest requestWithURL:home cachePolicy:NSURLRequestReloadIgnoringLocalAndRemoteCacheData timeoutInterval:20.0]];
     }];
     decisionHandler(WKNavigationActionPolicyCancel);
