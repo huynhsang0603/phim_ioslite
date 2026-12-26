@@ -674,23 +674,15 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
                                                       object:self.currentItem];
         
         if (self.isObservingItem) {
-            @try {
-                [self.currentItem removeObserver:self forKeyPath:@"status" context:PlayerItemStatusContext];
-            } @catch (NSException *exception) {}
-            
-            @try {
-                [self.currentItem removeObserver:self forKeyPath:@"playbackBufferEmpty" context:PlayerItemStatusContext];
-            } @catch (NSException *exception) {}
-            
-            @try {
-                [self.currentItem removeObserver:self forKeyPath:@"playbackLikelyToKeepUp" context:PlayerItemStatusContext];
-            } @catch (NSException *exception) {}
-            
+            [self.currentItem removeObserver:self forKeyPath:@"status" context:PlayerItemStatusContext];
+            [self.currentItem removeObserver:self forKeyPath:@"playbackBufferEmpty" context:PlayerItemStatusContext];
+            [self.currentItem removeObserver:self forKeyPath:@"playbackLikelyToKeepUp" context:PlayerItemStatusContext];
             self.isObservingItem = NO;
         }
         self.currentItem = nil;
     }
 }
+
 
 
 - (void)observeValueForKeyPath:(NSString *)keyPath
@@ -1051,9 +1043,7 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
         self.hideControlsTimer = nil;
     }
 }
-- (void)hideControlsTapped {
-    self.controlsOverlayView.hidden = YES;
-}
+
 
 - (void)resetAutoHideTimer {
     [self.hideControlsTimer invalidate];
