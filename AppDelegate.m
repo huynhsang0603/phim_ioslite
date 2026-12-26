@@ -4,6 +4,8 @@
 @interface AppDelegate () <WKNavigationDelegate, WKUIDelegate>
 @property (strong, nonatomic) WKWebView *webView;
 @property (strong, nonatomic) PlayerViewController *activePlayer;
+@property (strong, nonatomic) UIRefreshControl *pullRefreshControl;
+
 @end
 
 
@@ -33,7 +35,12 @@
     self.webView.UIDelegate = self;
     self.webView.backgroundColor = [UIColor blackColor];
     self.webView.opaque = NO;
-    self.webView.scrollView.bounces = NO;
+
+self.webView.scrollView.bounces = YES;
+self.pullRefreshControl = [[UIRefreshControl alloc] init];
+self.pullRefreshControl.tintColor = [UIColor redColor];
+[self.pullRefreshControl addTarget:self action:@selector(handlePullToRefresh:) forControlEvents:UIControlEventValueChanged];
+[self.webView.scrollView addSubview:self.pullRefreshControl];
 
     if ([self.webView respondsToSelector:@selector(setCustomUserAgent:)]) {
         self.webView.customUserAgent = @"Mozilla/5.0 (iPad; CPU OS 10_3_3 like Mac OS X) AppleWebKit/603.3.8 (KHTML, like Gecko) Version/10.0 Mobile/14G60 Safari/602.1 PhimLiteApp";
@@ -90,10 +97,33 @@
 - (void)handleReload:(UITapGestureRecognizer *)gesture {
     [self.webView reload];
 }
+- (void)handlePullToRefresh:(UIRefreshControl *)sender {
+    [self.webView reloadFromOrigin];
+}
+
+- (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
+    [self.pullRefreshControl endRefreshing];
+}
+
 - (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)navigationAction decisionHandler:(void (^)(WKNavigationActionPolicy))decisionHandler {
     NSURL *url = navigationAction.request.URL;
     if ([url.scheme isEqualToString:@"phimlite"]) {
         NSString *query = url.query;
+        if ([url.host isEqualToString:@"clearram"]) {
+    if (self.activePlayer) {
+        [self.activePlayer handleCloseTapped];
+        self.activePlayer = nil;
+    }
+    [[NSURLCache sharedURLCache] removeAllCachedResponses];
+    NSSet *types = [NSSet setWithObjects:WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, nil];
+    [[WKWebsiteDataStore defaultDataStore] removeDataOfTypes:types modifiedSince:[NSDate dateWithTimeIntervalSince1970:0] completionHandler:^{
+        NSURL *home = [NSURL URLWithString:@"https://workers.dev"];
+        [webView loadRequest:[NSURLRequest requestWithURL:home cachePolicy:NSURLRequestReloadIgnoringLocalAndRemoteCacheData timeoutInterval:20.0]];
+    }];
+    decisionHandler(WKNavigationActionPolicyCancel);
+    return;
+}
+
         if ([query hasPrefix:@"data="]) {
             NSString *encoded = [query substringFromIndex:5];
             NSString *jsonStr = [encoded stringByRemovingPercentEncoding];
