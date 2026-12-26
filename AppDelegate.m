@@ -6,9 +6,8 @@
 @property (strong, nonatomic) WKWebView *webView;
 @property (strong, nonatomic) PlayerViewController *activePlayer;
 
-// --- [KHU VỰC 1: KHAI BÁO KÉO REFRESH & HỘP LOADING] ---
+// --- [KHU VỰC 1: KHAI BÁO KÉO REFRESH & VÒNG XOAY ĐƠN] ---
 @property (strong, nonatomic) UIRefreshControl *pullRefreshControl;
-
 @property (strong, nonatomic) UIActivityIndicatorView *loadingSpinner;
 // --------------------------------------------------------
 @end
@@ -42,7 +41,7 @@
     // --- [KHU VỰC 2: CẤU HÌNH KÉO TỪ TRÊN XUỐNG ĐỂ REFRESH] ---
     self.webView.scrollView.bounces = YES;
     self.pullRefreshControl = [[UIRefreshControl alloc] init];
-    self.pullRefreshControl.tintColor = [UIColor redColor]; // Đổi màu vòng xoay kéo xuống tại đây
+    self.pullRefreshControl.tintColor = [UIColor redColor];
     [self.pullRefreshControl addTarget:self action:@selector(handlePullToRefresh:) forControlEvents:UIControlEventValueChanged];
     [self.webView.scrollView addSubview:self.pullRefreshControl];
     // ---------------------------------------------------------
@@ -61,13 +60,14 @@
         [self.webView.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor]
     ]];
 
-       self.loadingSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
+    // --- [KHU VỰC 3: VÒNG XOAY ĐƠN MÀU ĐỎ #E50914 GIỮA MÀN HÌNH] ---
+    self.loadingSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
     self.loadingSpinner.color = [UIColor colorWithRed:0xE5/255.0 green:0x09/255.0 blue:0x14/255.0 alpha:1.0];
     self.loadingSpinner.center = vc.view.center;
     self.loadingSpinner.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
     self.loadingSpinner.hidesWhenStopped = YES;
     [vc.view addSubview:self.loadingSpinner];
-
+    // ---------------------------------------------------------------
 
     // Thao tác vuốt từ trái sang phải để quay lại trang trước (Đã tắt chạm 3 ngón tay)
     UISwipeGestureRecognizer *swipeRight = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(handleSwipeRight:)];
@@ -110,20 +110,17 @@
 }
 
 - (void)webView:(WKWebView *)webView didStartProvisionalNavigation:(WKNavigation *)navigation {
-    self.loadingBox.hidden = NO;
     [self.loadingSpinner startAnimating];
 }
 
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation {
     [self.pullRefreshControl endRefreshing];
     [self.loadingSpinner stopAnimating];
-    self.loadingBox.hidden = YES;
 }
 
 - (void)webView:(WKWebView *)webView didFailProvisionalNavigation:(WKNavigation *)navigation withError:(NSError *)error {
     [self.pullRefreshControl endRefreshing];
     [self.loadingSpinner stopAnimating];
-    self.loadingBox.hidden = YES;
 }
 // -------------------------------------------------------------------
 
@@ -132,10 +129,9 @@
     NSURL *url = navigationAction.request.URL;
 
     if ([url.scheme isEqualToString:@"phimlite"]) {
-        // 5A. Lệnh bật/tắt hộp loading từ nút Trang chủ trên web (phimlite://loading?show=1 hoặc 0)
+        // 5A. Lệnh bật/tắt vòng xoay đơn từ nút Trang chủ trên web (phimlite://loading?show=1 hoặc 0)
         if ([url.host isEqualToString:@"loading"]) {
             BOOL show = [url.query isEqualToString:@"show=1"];
-            self.loadingBox.hidden = !show;
             if (show) {
                 [self.loadingSpinner startAnimating];
             } else {
@@ -144,9 +140,9 @@
             decisionHandler(WKNavigationActionPolicyCancel);
             return;
         }
-                // 5B. Lệnh Dọn RAM sâu từ nút Dọn RAM (phimlite://clearram)
+
+        // 5B. Lệnh Dọn RAM sâu từ nút Dọn RAM (phimlite://clearram)
         if ([url.host isEqualToString:@"clearram"]) {
-            self.loadingBox.hidden = NO;
             [self.loadingSpinner startAnimating];
 
             if (self.activePlayer) {
@@ -201,6 +197,4 @@
 
     decisionHandler(WKNavigationActionPolicyAllow);
 }
-// -----------------------------------------------------------------------------
-
 @end
