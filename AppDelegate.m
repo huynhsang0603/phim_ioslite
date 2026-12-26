@@ -8,7 +8,7 @@
 
 // --- [KHU VỰC 1: KHAI BÁO KÉO REFRESH & HỘP LOADING] ---
 @property (strong, nonatomic) UIRefreshControl *pullRefreshControl;
-@property (strong, nonatomic) UIView *loadingBox;
+
 @property (strong, nonatomic) UIActivityIndicatorView *loadingSpinner;
 // --------------------------------------------------------
 @end
@@ -61,38 +61,13 @@
         [self.webView.trailingAnchor constraintEqualToAnchor:vc.view.trailingAnchor]
     ]];
 
-    // --- [KHU VỰC 3: TẠO HỘP LOADING "PLEASE WAIT..." GIỮA MÀN HÌNH] ---
-    self.loadingBox = [[UIView alloc] init];
-    self.loadingBox.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.90]; // Nền tối mờ bo góc
-    self.loadingBox.layer.cornerRadius = 14.0;
-    self.loadingBox.hidden = YES;
-    self.loadingBox.translatesAutoresizingMaskIntoConstraints = NO;
-    [vc.view addSubview:self.loadingBox];
+       self.loadingSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
+    self.loadingSpinner.color = [UIColor colorWithRed:0xE5/255.0 green:0x09/255.0 blue:0x14/255.0 alpha:1.0];
+    self.loadingSpinner.center = vc.view.center;
+    self.loadingSpinner.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
+    self.loadingSpinner.hidesWhenStopped = YES;
+    [vc.view addSubview:self.loadingSpinner];
 
-    self.loadingSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
-    self.loadingSpinner.color = [UIColor whiteColor];
-    self.loadingSpinner.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.loadingBox addSubview:self.loadingSpinner];
-
-    UILabel *waitLabel = [[UILabel alloc] init];
-    waitLabel.text = @"Please wait..."; // Đổi chữ hiển thị dưới vòng xoay tại đây
-    waitLabel.textColor = [UIColor colorWithWhite:0.92 alpha:1.0];
-    waitLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
-    waitLabel.textAlignment = NSTextAlignmentCenter;
-    waitLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.loadingBox addSubview:waitLabel];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [self.loadingBox.centerXAnchor constraintEqualToAnchor:vc.view.centerXAnchor],
-        [self.loadingBox.centerYAnchor constraintEqualToAnchor:vc.view.centerYAnchor],
-        [self.loadingBox.widthAnchor constraintEqualToConstant:115.0],
-        [self.loadingBox.heightAnchor constraintEqualToConstant:105.0],
-        [self.loadingSpinner.centerXAnchor constraintEqualToAnchor:self.loadingBox.centerXAnchor],
-        [self.loadingSpinner.topAnchor constraintEqualToAnchor:self.loadingBox.topAnchor constant:20.0],
-        [waitLabel.centerXAnchor constraintEqualToAnchor:self.loadingBox.centerXAnchor],
-        [waitLabel.bottomAnchor constraintEqualToAnchor:self.loadingBox.bottomAnchor constant:-16.0]
-    ]];
-    // ------------------------------------------------------------------
 
     // Thao tác vuốt từ trái sang phải để quay lại trang trước (Đã tắt chạm 3 ngón tay)
     UISwipeGestureRecognizer *swipeRight = [[UISwipeGestureRecognizer alloc] initWithTarget:self action:@selector(handleSwipeRight:)];
