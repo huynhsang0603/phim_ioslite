@@ -14,7 +14,7 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
 
 @interface EpisodePillCell : UICollectionViewCell
 @property (nonatomic, strong) UILabel *titleLabel;
-@property (nonatomic, strong) NSTimer *hideControlsTimer;
+
 
 
 @end
@@ -73,6 +73,9 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
 @property (nonatomic, assign) NSInteger currentEpisodeIndex;
 @property (nonatomic, assign) float playbackRate;
 @property (nonatomic, strong) NSTimer *sleepTimer;
+
+@property (nonatomic, strong) NSTimer *hideControlsTimer;
+
 @property (nonatomic, assign) NSInteger sleepMinutesRemaining;
 
 // Main Views
@@ -709,10 +712,7 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
             else if ([keyPath isEqualToString:@"playbackLikelyToKeepUp"]) {
                 if ([change[NSKeyValueChangeNewKey] boolValue]) {
                     [self.loadingIndicator stopAnimating];
-                    
-                    // Chỉ tự phát tiếp nếu người dùng KHÔNG chủ động bấm Pause
-                    // (Thay !self.isUserPaused bằng điều kiện trạng thái nút Play/Pause của bạn)
-                    if (self.player.rate == 0.0 && !self.isUserPaused) {
+                    if (self.player.rate == 0.0) {
                         [self.player play];
                         self.player.rate = self.playbackRate;
                     }
@@ -729,6 +729,7 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
         [self.loadingIndicator startAnimating];
     });
 }
+
 
 
 
@@ -1043,6 +1044,20 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
         self.hideControlsTimer = nil;
     }
 }
+- (void)resetAutoHideTimer {
+    [self.hideControlsTimer invalidate];
+    self.hideControlsTimer = nil;
+    if (!self.controlsOverlayView.hidden && !self.isDrawerOpen) {
+        self.hideControlsTimer = [NSTimer scheduledTimerWithTimeInterval:5.0 target:self selector:@selector(autoHideControls) userInfo:nil repeats:NO];
+    }
+}
+
+- (void)autoHideControls {
+    if (!self.isDrawerOpen && !self.isSliderDragging) {
+        self.controlsOverlayView.hidden = YES;
+    }
+}
+
 - (void)toggleVideoZoom {
     if (self.isPiPActive) return;
     BOOL isFilled = [self.playerLayer.videoGravity isEqualToString:AVLayerVideoGravityResizeAspectFill];
