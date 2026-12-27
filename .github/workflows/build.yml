@@ -1,8 +1,7 @@
 name: Build VSMOV iOS 10 32-bit DEB
 
 on:
-  push:
-    branches: [ "main" ]
+  
   workflow_dispatch:
 
 jobs:
