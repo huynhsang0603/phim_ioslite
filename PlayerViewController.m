@@ -141,7 +141,8 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
                                              selector:@selector(appDidEnterBackground)
                                                  name:UIApplicationDidEnterBackgroundNotification
                                                object:nil];
-    
+
+  
     if (self.servers.count > 0) {
         [self reloadServersAndPlayInitial];
     }
@@ -786,7 +787,19 @@ self.currentEpisodes = [eps isKindOfClass:[NSArray class]] ? eps : [NSArray arra
 
 - (void)appDidEnterBackground {
     [self saveCurrentPlaybackProgress];
+    [self.player pause];
+    self.playerLayer.player = nil;
 }
+
+- (void)appWillEnterForeground {
+    [[AVAudioSession sharedInstance] setActive:YES error:nil];
+    self.playerLayer.player = self.player;
+    [[LocalHLSProxy sharedProxy] restartServer];
+    if (self.currentEpisodes.count > 0 && self.currentEpisodeIndex >= 0) {
+        [self playEpisodeAtIndex:self.currentEpisodeIndex];
+    }
+}
+
 
 - (void)updateProgressUI:(CMTime)time {
     if (self.isSliderDragging || !self.currentItem) return;
