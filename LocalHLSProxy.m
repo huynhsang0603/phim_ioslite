@@ -113,10 +113,14 @@
         struct sockaddr_in clientAddr;
         socklen_t clientLen = sizeof(clientAddr);
         int clientSocket = accept(_listenSocket, (struct sockaddr *)&clientAddr, &clientLen);
-        if (clientSocket < 0) {
+                if (clientSocket < 0) {
             if (!_isRunning) break;
-            continue;
+            _isRunning = NO;
+            close(_listenSocket);
+            _listenSocket = -1;
+            break;
         }
+
         
         int yes = 1;
         setsockopt(clientSocket, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof(yes));
@@ -131,6 +135,9 @@
 }
 
 - (void)stopProxy {
+
+- (void)restartServer;
+
     _isRunning = NO;
     if (_listenSocket >= 0) {
         close(_listenSocket);
@@ -138,6 +145,11 @@
     }
     [self resetCacheForSeek];
 }
+- (void)restartServer {
+    [self stopProxy];
+    [self startServer];
+}
+
 #pragma mark - Public API & Cache Cleanup
 
 - (NSURL *)proxiedURLFromOriginalM3U8:(NSString *)m3u8URL referer:(NSString *)referer {
