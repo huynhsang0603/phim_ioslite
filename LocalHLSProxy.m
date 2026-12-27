@@ -136,8 +136,6 @@
 
 - (void)stopProxy {
 
-- (void)restartServer;
-
     _isRunning = NO;
     if (_listenSocket >= 0) {
         close(_listenSocket);
