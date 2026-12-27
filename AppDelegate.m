@@ -1,5 +1,7 @@
 #import "AppDelegate.h"
 #import <WebKit/WebKit.h>
+#import <AVFoundation/AVFoundation.h>
+
 #import "PlayerViewController.h"
 
 @interface AppDelegate () <WKNavigationDelegate, WKUIDelegate>
@@ -22,6 +24,9 @@
     vc.view.backgroundColor = [UIColor blackColor];
     self.window.rootViewController = vc;
     [self.window makeKeyAndVisible];
+        [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback error:nil];
+    [[AVAudioSession sharedInstance] setActive:YES error:nil];
+
 
     // Cấu hình WKWebView tối ưu cho iOS 10 32-bit
     WKWebViewConfiguration *config = [[WKWebViewConfiguration alloc] init];
@@ -197,4 +202,8 @@
 
     decisionHandler(WKNavigationActionPolicyAllow);
 }
+- (void)applicationWillEnterForeground:(UIApplication *)application {
+    [[AVAudioSession sharedInstance] setActive:YES error:nil];
+}
+
 @end
