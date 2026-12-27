@@ -6,5 +6,6 @@
 - (NSURL *)proxiedURLFromOriginalM3U8:(NSString *)m3u8URL referer:(NSString *)referer;
 - (void)resetCacheForSeek;
 - (void)stopProxy;
+- (void)stopProxy;
 
 @end
