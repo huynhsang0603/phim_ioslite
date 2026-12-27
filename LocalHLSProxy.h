@@ -7,5 +7,6 @@
 - (void)resetCacheForSeek;
 - (void)stopProxy;
 - (void)stopProxy;
+- (void)restartServer;
 
 @end
