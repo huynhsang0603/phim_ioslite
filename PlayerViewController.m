@@ -142,6 +142,13 @@ static void *PlayerItemStatusContext = &PlayerItemStatusContext;
                                                  name:UIApplicationDidEnterBackgroundNotification
                                                object:nil];
 
+   
+
+    [[NSNotificationCenter defaultCenter] addObserver:self
+                                             selector:@selector(appWillEnterForeground)
+                                                 name:UIApplicationWillEnterForegroundNotification
+                                               object:nil];
+
   
     if (self.servers.count > 0) {
         [self reloadServersAndPlayInitial];
